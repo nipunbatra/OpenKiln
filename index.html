@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenKiln</title>
+<meta name="claude:search" content="OpenKiln is an interactive 3D model and simulator of South Asian brick kilns: the fixed chimney Bull's trench kiln and natural-draught and induced-draught zigzag kilns. Readers view site, cutaway, section and plan views, change the brick setting, fuel and draught, and compare simulated energy use and emissions. It works like an engineering textbook figure with live plots.">
+<meta name="description" content="Interactive 3D model and reduced-order simulator of South Asian brick kilns.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+<header>
+  <h1>OpenKiln</h1>
+  <nav id="views" aria-label="View"></nav>
+  <div id="mode"></div>
+</header>
+<main>
+  <section id="stage" aria-label="Kiln model">
+    <div id="labels"></div>
+    <div id="heads"></div>
+    <div id="layers"></div>
+    <div id="cutctl"></div>
+    <div id="scale" hidden></div>
+    <div id="process" hidden></div>
+    <p id="loading">Preparing the kilns…</p>
+  </section>
+  <aside id="panel" aria-label="Details">
+    <div id="tabs" role="tablist"></div>
+    <div id="body"></div>
+  </aside>
+</main>
+<footer id="time"></footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
