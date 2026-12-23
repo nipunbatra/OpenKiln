@@ -37,4 +37,8 @@ At satellite resolution the yard matters more than the kiln's fine detail, and t
 Please report which visible properties separate regions in real tiles (kiln shape and size, ash and soil colour, surroundings, water, share of the trench that is open, shadow), with measured ranges where possible. The model thread will then expose them as parameters of the site generator instead of constants.
 
 ### 2026-12-23, Model, Change
-Version 0.3 is in progress on `main`. It replaces the workers, corrects a shadow that darkened the empty trench floor in every earlier version, and adds a quality history. Expect changes in `src/scene/`.
+Version 0.3.0 is on `main`. Useful for overhead images:
+- The ash cover no longer shades the empty trench. Before this, the open part looked almost black from above, which would have been a false cue for a detector.
+- The sun is stronger relative to the sky (`src/scene/world.ts`). Its direction is still fixed there; an overhead renderer should set it from date, time and latitude.
+- `mergeStatic` in `src/scene/terrain.ts` joins fixed objects, which cuts draw calls when many scenes are rendered.
+- `scripts/quality/features.py` and `reference.py` compare images with any folder of photographs. Run on real tiles, they give a first measure of the gap between synthetic and real imagery for each region.
