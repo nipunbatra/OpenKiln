@@ -110,18 +110,20 @@ def masonry():
     save("masonry.jpg", a); save("masonry_n.jpg", normal_map(gaussian_filter(height, 0.7, mode="wrap"), 5.2), 88)
 
 
-def ground(name, seed, dark, light, clods, crumbs, strength, tint):
+def ground(name, seed, dark, light, clods, crumbs, strength, tint, grit_max=5.2, share=0.55, soft=0.0):
     rng = np.random.default_rng(seed)
     big, mid, fine = spectral(rng, 1.9, 1, 10), spectral(rng, 1.5, 8, 90), spectral(rng, 0.75, 60)
     f1, f2, idx = cells(rng, clods)
     lump = np.clip(1 - f1 / np.percentile(f1, 58), 0, 1) ** 0.7 * rng.uniform(0, 1, clods)[idx] ** 2.2
     height = 0.30 * big + 0.34 * mid + 0.15 * fine + 1.6 * lump
-    t = np.clip(0.5 + 0.2 * mid + 0.16 * big + 0.09 * fine, 0, 1)
+    if soft:  # powder: smooth drifts with sparse grit
+        height = 0.75 * spectral(rng, 2.3, 2, 60) + 0.16 * mid + 0.05 * fine + 0.5 * lump * (1 - soft)
+    t = np.clip(0.5 + 0.2 * mid + 0.16 * big + (0.09 - 0.05 * bool(soft)) * fine, 0, 1)
     a = mix(np.broadcast_to(dark, (N, N, 3)).astype(float), light, t)
-    a *= (1 + 0.05 * fine + 0.14 * (lump - 0.12))[..., None]
+    a *= (1 + (0.05 - 0.025 * bool(soft)) * fine + 0.14 * (lump - 0.12))[..., None]
     # Crumbs of broken brick and grit
     g1, _, gi = cells(rng, crumbs)
-    size = rng.uniform(1.2, 5.2, crumbs)[gi] * (rng.random(crumbs) < 0.55)[gi]
+    size = rng.uniform(1.0, grit_max, crumbs)[gi] * (rng.random(crumbs) < share)[gi]
     grit = step(size - g1 + 0.6 * fine, 0, 1.3)
     ctone = np.array(tint, float)[rng.integers(0, len(tint), crumbs)] * rng.uniform(0.75, 1.15, (crumbs, 1))
     a = mix(a, ctone[gi], 0.85 * grit)
@@ -195,9 +197,9 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     masonry()
     brick = [(168, 98, 72), (150, 82, 62), (128, 70, 56), (178, 160, 138), (92, 80, 70)]
-    ground("soil", 21, rgb(142, 122, 98), rgb(188, 167, 139), 900, 2600, 2.3, brick)
-    ground("bank", 33, rgb(122, 101, 78), rgb(178, 154, 125), 620, 1700, 2.1, brick)
-    ground("ash", 47, rgb(136, 122, 109), rgb(184, 170, 154), 1500, 5200, 2.0, [(172, 108, 82), (150, 92, 72), (92, 86, 82), (206, 196, 182), (66, 60, 57)])
+    ground("soil", 21, rgb(146, 125, 100), rgb(180, 158, 130), 500, 1500, 1.9, brick, 4.2, 0.30, 0.45)
+    ground("bank", 33, rgb(128, 107, 83), rgb(166, 142, 114), 520, 1200, 2.0, brick, 4.6, 0.35, 0.35)
+    ground("ash", 47, rgb(132, 118, 104), rgb(176, 161, 144), 700, 2600, 2.2, [(160, 104, 82), (142, 92, 74), (100, 92, 86), (190, 178, 162), (72, 65, 61)], 3.4, 0.30, 0.6)
     foliage()
     smoke()
     for p in sorted(OUT.iterdir()):

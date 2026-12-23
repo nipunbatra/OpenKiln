@@ -101,7 +101,8 @@ export class App {
     const seg = segmented<ViewId>('View', views, 'site', (v) => this.setView(v));
     this.viewSeg = seg;
     $('views').append(...seg.children);
-    $('mode').append(h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'compare', checked: true, onchange: (e: Event) => this.setCompare((e.target as HTMLInputElement).checked) }), 'Compare two kilns'));
+    const base = import.meta.env.MODE === 'single' ? 'https://nipunbatra.github.io/OpenKiln/' : './';
+    $('mode').append(h('a', { class: 'more-link', href: `${base}progress.html` }, 'Progress'), h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'compare', checked: true, onchange: (e: Event) => this.setCompare((e.target as HTMLInputElement).checked) }), 'Compare two kilns'));
     const layers: [keyof Layers, string][] = [['heat', 'Temperature'], ['flow', 'Airflow'], ['cover', 'Ash cover'], ['labels', 'Labels']];
     $('layers').append(...layers.map(([k, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', id: `layer-${k}`, checked: this.stage.layers[k], onchange: (e: Event) => { this.setLayer(k, (e.target as HTMLInputElement).checked); } }), t)));
   }

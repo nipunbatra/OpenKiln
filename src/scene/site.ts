@@ -6,7 +6,8 @@ import type { KilnSim } from '../sim/solver';
 import type { KilnModel } from './kilnModel';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { noise2, surface } from './assets';
-import { fields, grass, heap, looseBrick, rubble, shadowBox, trees, workingGround } from './terrain';
+import { fields, grass, heap, looseBrick, mergeStatic, rubble, shadowBox, trees, workingGround } from './terrain';
+import { Worker, type Dress, type Load } from './people';
 import { rng } from './textures';
 import { boxUv } from './kilnModel';
 
@@ -35,67 +36,6 @@ export function sky(): THREE.Mesh {
   return m;
 }
 
-/** A simple articulated figure. */
-export class Worker {
-  readonly group = new THREE.Group();
-  private readonly limbs: THREE.Object3D[] = [];
-  readonly load: THREE.Object3D;
-  constructor(shirt: string, cloth: string, carry: 'none' | 'raw' | 'fired' | 'spoon' = 'none') {
-    const skin = new THREE.MeshStandardMaterial({ color: '#7a4f35', roughness: 0.8 });
-    const top = new THREE.MeshStandardMaterial({ color: shirt, roughness: 0.95 });
-    const low = new THREE.MeshStandardMaterial({ color: cloth, roughness: 0.95 }), cloth2 = new THREE.MeshStandardMaterial({ color: new THREE.Color(shirt).lerp(new THREE.Color('#c9b894'), 0.6), roughness: 1 });
-    const part = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = this.group) => {
-      const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o;
-    };
-    const limb = (x: number, y: number, g: THREE.BufferGeometry, m: THREE.Material, len: number) => {
-      const piv = new THREE.Group(); piv.position.set(x, y, 0); this.group.add(piv);
-      part(g, m, 0, -len / 2, 0, piv); this.limbs.push(piv); return piv;
-    };
-    const leg = () => new THREE.CapsuleGeometry(0.072, 0.62, 6, 12).scale(1, 1, 1.1), arm = () => new THREE.CapsuleGeometry(0.044, 0.48, 6, 12);
-    for (const x of [-0.085, 0.085]) {
-      const p = limb(x, 0.84, leg(), low, 0.78);
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8).scale(0.72, 0.45, 1.6), skin); foot.position.set(0, -0.79, 0.045); foot.castShadow = true; p.add(foot);
-    }
-    // Shirt and wrapped cloth as turned profiles, flattened front to back
-    const lathe = (pts: [number, number][], depth: number) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 22).scale(1, 1, depth);
-    part(lathe([[0.155, -0.28], [0.165, -0.2], [0.15, -0.08], [0.165, 0.08], [0.195, 0.2], [0.185, 0.28], [0.11, 0.335], [0.05, 0.35]], 0.62), top, 0, 1.12, 0);
-    part(lathe([[0.19, -0.26], [0.178, -0.1], [0.165, 0.06], [0.15, 0.1]], 0.72), low, 0, 0.82, 0);
-    part(new THREE.CylinderGeometry(0.045, 0.052, 0.1, 12), skin, 0, 1.47, 0);
-    for (const x of [-0.205, 0.205]) {
-      const p = limb(x, 1.36, arm(), skin, 0.54);
-      const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.14, 6, 12), top); sleeve.position.y = -0.1; sleeve.castShadow = true;
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8).scale(0.8, 1.25, 0.6), skin); hand.position.y = -0.57; p.add(sleeve, hand);
-    }
-    part(new THREE.SphereGeometry(0.105, 18, 14).scale(0.88, 1.12, 1), skin, 0, 1.59, 0.005);
-    part(new THREE.SphereGeometry(0.02, 8, 6), skin, 0, 1.58, 0.108);
-    const wrap1 = part(new THREE.TorusGeometry(0.088, 0.036, 10, 24), cloth2, 0, 1.655, -0.005); wrap1.rotation.x = Math.PI / 2 + 0.16;
-    part(new THREE.SphereGeometry(0.1, 16, 10, 0, 6.3, 0, 1.5), cloth2, 0, 1.655, -0.008);
-    this.load = new THREE.Group(); this.group.add(this.load);
-    if (carry === 'raw' || carry === 'fired') {
-      const m = new THREE.MeshStandardMaterial({ color: carry === 'raw' ? '#a18a6c' : '#9c4a30', roughness: 0.95 });
-      for (let i = 0; i < 8; i++) part(new THREE.BoxGeometry(0.225, 0.074, 0.11), m, i % 2 ? 0.12 : -0.12, 1.74 + Math.floor(i / 2) * 0.078, 0, this.load);
-    } else if (carry === 'spoon') {
-      const m = new THREE.MeshStandardMaterial({ color: '#4a4643', roughness: 0.7 });
-      const h = part(new THREE.CylinderGeometry(0.018, 0.018, 1.3, 6), m, 0.24, 0.9, 0.42, this.load); h.rotation.x = 1.05;
-      part(new THREE.SphereGeometry(0.09, 10, 8), m, 0.24, 0.6, 0.95, this.load);
-    }
-    this.group.userData.part = 'workers';
-    this.group.traverse((o) => { o.userData.part = 'workers'; });
-  }
-  walk(phase: number, amount = 1): void {
-    const a = Math.sin(phase) * 0.55 * amount;
-    this.limbs[0].rotation.x = a; this.limbs[1].rotation.x = -a;
-    this.limbs[2].rotation.x = this.load.visible && this.load.children.length === 8 ? Math.PI * 0.96 : -a * 0.8;
-    this.limbs[3].rotation.x = this.load.visible && this.load.children.length === 8 ? Math.PI * 0.96 : a * 0.8;
-    this.group.position.y = this.baseY + Math.abs(Math.cos(phase)) * 0.03 * amount;
-  }
-  work(phase: number): void {
-    this.limbs[2].rotation.x = -0.9 + Math.sin(phase) * 0.35; this.limbs[3].rotation.x = -0.9 + Math.sin(phase) * 0.35;
-    this.group.position.y = this.baseY;
-  }
-  baseY = 0;
-}
-
 export type StageKey = 'clay' | 'moulding' | 'drying' | 'loading' | 'preheating' | 'firing' | 'cooling' | 'unloading';
 
 export class Site {
@@ -104,6 +44,7 @@ export class Site {
   private readonly walkers: { w: Worker; kind: 'load' | 'unload' | 'fire' | 'mould' | 'clay' | 'cart'; phase: number; k: number }[] = [];
   private readonly mould: THREE.InstancedMesh;
   private readonly mouldSlots: THREE.Vector3[] = [];
+  private readonly mouldTurn: number[] = [];
   private readonly wet = { value: 0 };
   private t = 0;
   private readonly carts: { g: THREE.Group; load: THREE.Object3D; phase: number; raw: boolean }[] = [];
@@ -135,9 +76,13 @@ export class Site {
 
     // Moulding ground: wet bricks laid on edge in rows
     const m = this.spots.moulding;
-    for (let i = 0; i < 9; i++) for (let j = 0; j < 58; j++) this.mouldSlots.push(new THREE.Vector3(m.x - 7 + j * 0.27, 0.045, m.z - 6 + i * 1.35 + (j % 2) * 0.02));
-    const mat = looseBrick();
-    this.mould = new THREE.InstancedMesh(new THREE.BoxGeometry(0.114, 0.076, 0.229), mat, this.mouldSlots.length);
+    for (let i = 0; i < 17; i++) for (let j = 0; j < 92; j++) {
+      if (j % 31 === 30 || r() < 0.012) continue;
+      this.mouldSlots.push(new THREE.Vector3(m.x - 7 + j * 0.158 + (r() - 0.5) * 0.014, 0.059, m.z - 5.6 + i * 0.60 + (i % 4 === 3 ? 0.2 : 0) + noise2(j * 0.09, i) * 0.05 + (r() - 0.5) * 0.018));
+      this.mouldTurn.push((r() - 0.5) * 0.10);
+    }
+    const mat = looseBrick([0.076, 0.114, 0.229], 0.15);
+    this.mould = new THREE.InstancedMesh(new THREE.BoxGeometry(0.076, 0.114, 0.229), mat, this.mouldSlots.length);
     const M = new THREE.Matrix4(), col = new THREE.Color();
     this.mouldSlots.forEach((p, i) => { this.mould.setMatrixAt(i, M.makeTranslation(p.x, p.y, p.z)); this.mould.setColorAt(i, col.set('#6f5a43')); });
     this.mould.castShadow = this.mould.receiveShadow = true; this.mould.userData.part = 'moulding'; this.mould.frustumCulled = false;
@@ -150,15 +95,13 @@ export class Site {
       o.position.set(m.x - 8.6, 0, m.z - 5 + i * 3.6); o.userData.part = 'moulding'; this.group.add(o);
     }
 
-    const shirts = ['#b9c4c9', '#8c4a3f', '#4c6b8a', '#c9b06a', '#6d7f5a', '#d8d2c4', '#7a5b7f', '#a86b45'];
-    const cloths = ['#4b4f57', '#6b5c4a', '#2f3b4c', '#5a4a44'];
-    const crew = (n: number, kind: 'load' | 'unload' | 'fire' | 'mould' | 'clay', carry: 'none' | 'raw' | 'fired' | 'spoon') => {
-      for (let i = 0; i < n; i++) {
-        const w = new Worker(shirts[Math.floor(r() * shirts.length)], cloths[Math.floor(r() * cloths.length)], carry);
-        this.walkers.push({ w, kind, phase: r() * 10, k: i }); this.group.add(w.group);
-      }
-    };
-    crew(4, 'load', 'raw'); crew(4, 'unload', 'fired'); crew(2, 'fire', 'spoon'); crew(3, 'mould', 'none'); crew(2, 'clay', 'none');
+    const tops = ['#aab6bc', '#7d4a40', '#4f6a84', '#b9a469', '#66775a', '#cfc8b8', '#6e5672', '#93624a'], lowers = ['#4b4f57', '#6b5c4a', '#36414f', '#5a4a44', '#59687a'], wraps = ['#b98a4e', '#a14c3c', '#c9bfa6', '#5b7a78', '#b86b4f'];
+    const any = (a: string[]) => a[Math.floor(r() * a.length)];
+    const crew = (dress: Dress[], kind: 'load' | 'unload' | 'fire' | 'mould' | 'clay', carry: Load) => dress.forEach((d, i) => {
+      const w = new Worker(d, { top: d === 1 ? any(['#d8d4c8', '#c4c2b8', '#b9c0c2']) : any(tops), lower: any(lowers), wrap: any(wraps) }, carry, Math.floor(r() * 4));
+      this.walkers.push({ w, kind, phase: r() * 10, k: i }); this.group.add(w.group);
+    });
+    crew([0, 2, 1, 2], 'load', 'raw'); crew([1, 0, 0, 1], 'unload', 'fired'); crew([0, 1], 'fire', 'spoon'); crew([0, 0, 0], 'mould', 'none'); crew([1, 0], 'clay', 'spade');
     for (let i = 0; i < 4; i++) this.addCart(i % 2 === 0, i);
   }
 
@@ -175,7 +118,7 @@ export class Site {
         for (let k = 0; k < 8; k++) items.push([x0 + i * 0.17, 0.06 + k * 0.114, z, (i + k) % 2 ? 0.42 : -0.42, r()]);
       }
     }
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.076, 0.112, 0.229), looseBrick(), items.length);
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.076, 0.112, 0.229), looseBrick([0.076, 0.112, 0.229], 0.1), items.length);
     const M = new THREE.Matrix4(), col = new THREE.Color();
     items.forEach(([x, y, z, a, s], i) => {
       mesh.setMatrixAt(i, M.makeRotationY(a + (s - 0.5) * 0.16).setPosition(x + (s - 0.5) * 0.012, y, z + noise2(x * 0.6, z * 3) * 0.05));
@@ -212,9 +155,9 @@ export class Site {
       const u = -2.2 + i * 0.245, v = -0.95 + j * 0.125;
       items.push([tx + Math.cos(yaw) * u + Math.sin(yaw) * v, 1.62 + k * 0.078, tz - Math.sin(yaw) * u + Math.cos(yaw) * v, yaw + (r() - 0.5) * 0.12, pick(), r()]);
     }
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.229, 0.076, 0.112), looseBrick(), items.length), M = new THREE.Matrix4();
-    const tones = ['#a8644a', '#97543d', '#bb7f60', '#6d483b'];
-    items.forEach(([x, y, z, a, t, k], i) => { mesh.setMatrixAt(i, M.makeRotationY(a).setPosition(x, y, z)); mesh.setColorAt(i, tone.set(tones[t]).multiplyScalar(0.82 + k * 0.34)); });
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.229, 0.076, 0.112), looseBrick([0.229, 0.076, 0.112], 0.7), items.length), M = new THREE.Matrix4();
+    const tones = ['#96593f', '#8a4f39', '#a3694d', '#6f4a3c'];
+    items.forEach(([x, y, z, a, t, k], i) => { mesh.setMatrixAt(i, M.makeRotationY(a).setPosition(x, y, z)); mesh.setColorAt(i, tone.set(tones[t]).multiplyScalar(0.88 + k * 0.22)); });
     mesh.receiveShadow = true; mesh.userData.part = 'stock'; mesh.frustumCulled = false;
     this.group.add(mesh, this.truck(tx, tz, yaw));
   }
@@ -259,13 +202,13 @@ export class Site {
       g.add(b, roof, door, lintel, win);
       for (let k = 0; k < 5; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.076, 0.11), wall); st.position.set(-1.8 + k * 0.85, 2.62 - 0.12 * (k % 2 ? 1 : -1) , k % 2 ? 1.2 : -1.2); st.rotation.y = k; g.add(st); }
       g.position.set(E.x + 12 + (i % 3) * 5.2, 0, front - 2 + Math.floor(i / 3) * 8);
-      g.traverse((o) => { o.castShadow = o.receiveShadow = true; o.userData.part = 'huts'; }); this.group.add(g);
+      g.traverse((o) => { o.castShadow = o.receiveShadow = true; o.userData.part = 'huts'; }); this.group.add(mergeStatic(g));
     }
   }
 
   private truck(x: number, z: number, yaw: number): THREE.Group {
-    const t = new THREE.Group(), paint = (color: string, roughness = 0.45, metalness = 0.15) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
-    const red = paint('#a94a2c'), cream = paint('#d9c79a'), teal = paint('#2f6d6c'), dark = paint('#24272a', 0.8, 0), steel = paint('#8c8f90', 0.35, 0.8), glass = paint('#2b3a40', 0.06, 0.1);
+    const t = new THREE.Group(), paint = (color: string, roughness = 0.6, metalness = 0.1) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    const red = paint('#8c4530'), cream = paint('#b9aa84'), teal = paint('#3d6361'), dark = paint('#24272a', 0.8, 0), steel = paint('#8c8f90', 0.35, 0.8), glass = paint('#2b3a40', 0.06, 0.1);
     const box = (w: number, h: number, d: number, m: THREE.Material, px: number, py: number, pz: number, rad = 0.03) => { const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(rad, h / 2.1, w / 2.1, d / 2.1)), m); o.position.set(px, py, pz); t.add(o); return o; };
     box(6.9, 0.2, 0.9, dark, 0.7, 0.78, 0); box(5.2, 0.12, 2.35, paint('#7a6248', 0.9, 0), 0, 1.2, 0);
     for (const s of [-1, 1]) {
@@ -281,7 +224,7 @@ export class Site {
     const tyre = new THREE.TorusGeometry(0.36, 0.15, 12, 30), hub = new THREE.CylinderGeometry(0.22, 0.22, 0.22, 18).rotateX(Math.PI / 2);
     for (const px of [-1.75, -0.65, 3.5]) for (const s of [-1, 1]) for (const d of px < 3 ? [0, 0.3] : [0]) { const w = new THREE.Mesh(tyre, dark), q = new THREE.Mesh(hub, steel); w.position.set(px, 0.5, s * (1.02 - d)); q.position.copy(w.position); t.add(w, q); }
     t.position.set(x, 0, z); t.rotation.y = yaw; t.traverse((o) => { o.castShadow = o.receiveShadow = true; o.userData.part = 'stock'; });
-    return t;
+    return mergeStatic(t);
   }
 
   private addCart(raw: boolean, i: number): void {
@@ -289,10 +232,10 @@ export class Site {
     const bed = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 1.7), dark); bed.position.y = 0.62; g.add(bed);
     for (const x of [-0.55, 0.55]) { const w = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.045, 8, 26), dark); w.rotation.y = Math.PI / 2; w.position.set(x, 0.42, 0); g.add(w); }
     for (const x of [-0.35, 0.35]) { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.3, 6), dark); s.rotation.x = Math.PI / 2 - 0.12; s.position.set(x, 0.75, 1.4); g.add(s); }
-    const load = new THREE.InstancedMesh(new THREE.BoxGeometry(0.112, 0.074, 0.226), looseBrick(), 7 * 6 * 6), LM = new THREE.Matrix4(), lc = new THREE.Color(), lr = rng(i + 3);
-    for (let k = 0; k < 252; k++) { load.setMatrixAt(k, LM.makeRotationY((lr() - 0.5) * 0.1).setPosition(-0.36 + (k % 7) * 0.12, 0.7 + Math.floor(k / 42) * 0.077, -0.62 + (Math.floor(k / 7) % 6) * 0.24)); load.setColorAt(k, lc.set(raw ? '#b3a082' : '#a15d44').multiplyScalar(0.8 + lr() * 0.35)); }
-    g.add(load);
-    const w = new Worker(raw ? '#c8c2b0' : '#5c7488', '#3e4048'); w.group.position.set(0, 0, 2.05); w.group.rotation.y = 0; g.add(w.group);
+    const load = new THREE.InstancedMesh(new THREE.BoxGeometry(0.112, 0.074, 0.226), looseBrick([0.112, 0.074, 0.226], 0.4), 7 * 6 * 6), LM = new THREE.Matrix4(), lc = new THREE.Color(), lr = rng(i + 3);
+    for (let k = 0; k < 252; k++) { load.setMatrixAt(k, LM.makeRotationY((lr() - 0.5) * 0.1).setPosition(-0.36 + (k % 7) * 0.12, 0.7 + Math.floor(k / 42) * 0.077, -0.62 + (Math.floor(k / 7) % 6) * 0.24)); load.setColorAt(k, lc.set(raw ? '#b3a082' : '#8f543d').multiplyScalar(0.8 + lr() * 0.35)); }
+    mergeStatic(g); g.add(load);
+    const w = new Worker(raw ? 0 : 1, { top: raw ? '#b9b3a2' : '#cfcbbf', lower: raw ? '#3e4048' : '#5b6f86', wrap: raw ? '#a7553f' : '#c0a873' }, 'none', i); w.group.position.set(0, 0, 2.05); g.add(w.group);
     g.traverse((o) => { o.castShadow = true; o.userData.part = 'workers'; });
     this.group.add(g);
     this.carts.push({ g, load, phase: i * 0.27, raw });
@@ -328,20 +271,20 @@ export class Site {
         const cyc = (t * 0.09 + a.phase + a.k * 0.25) % 1, out = cyc < 0.5, f = out ? cyc * 2 : 2 - cyc * 2;
         const lane = 0.16 + 0.22 * a.k, d = edge + dir * (1.1 + f * 9);
         const [x, z] = L.point(sim.front + d, lane), [x2, z2] = L.point(sim.front + d + (out ? dir : -dir) * 0.3, lane);
-        g.position.x = x; g.position.z = z; a.w.baseY = 0.02; face(g, x2 - x, z2 - z);
+        g.position.x = x; g.position.z = z; a.w.baseY = 0.03; face(g, x2 - x, z2 - z);
         a.w.load.visible = load ? !out : out; a.w.walk(t * 6 + a.phase);
       } else if (a.kind === 'fire') {
         const d = -sim.params.feedLength * (0.5 + 0.42 * Math.sin(t * 0.13 + 0.9 + a.k * 2.4)), lane = 0.28 + 0.44 * a.k + 0.16 * Math.sin(t * 0.21 + a.k * 3);
         const [x, z] = L.point(sim.front + d, lane), dx = x - g.position.x, dz = z - g.position.z;
         a.w.baseY = STACK_HEIGHT + 0.28; g.position.x = x; g.position.z = z;
         if (Math.hypot(dx, dz) > 1e-4) face(g, dx, dz);
-        a.w.walk(t * 4, 0.5);
+        a.w.group.position.y = a.w.baseY; a.w.stoke(t * 2.2, Math.min(0.6, Math.hypot(dx, dz) * 30));
       } else if (a.kind === 'mould') {
-        const slot = this.mouldSlots[Math.floor((((t * 1.6 + a.k * 174) % 522) / 522) * this.mouldSlots.length)];
-        g.position.set(slot.x, 0, slot.z + 0.55); face(g, 0, -1); a.w.baseY = -0.32; a.w.work(t * 5 + a.k); g.rotation.x = 0;
+        const slot = this.mouldSlots[Math.floor(((t * 1.6 + a.k * this.mouldSlots.length / 3) % this.mouldSlots.length))];
+        g.position.set(slot.x + 0.2, 0, slot.z + 0.52); face(g, -0.2, -1); a.w.baseY = 0.01; a.w.squat(t * 3 + a.k * 2);
       } else if (a.kind === 'clay') {
-        const c = this.spots.clay; g.position.set(c.x + 2.5 + a.k * 1.7, 0, c.z - 1 + a.k * 2.2); g.rotation.y = 0.8 + a.k; a.w.baseY = 0.02; a.w.work(t * 2.4 + a.k * 2);
-      } else a.w.walk(t * 5 + a.phase, 0.8);
+        const c = this.spots.clay; g.position.set(c.x + 2.5 + a.k * 1.7, 0, c.z - 1 + a.k * 2.2); g.rotation.y = 0.8 + a.k; a.w.baseY = 0.05; a.w.dig(t * 2.4 + a.k * 2);
+      } else a.w.push(t * 5.2 + a.phase);
     }
     for (const raw of [true, false]) {
       const k = raw ? 'raw' : 'fired', key = Math.floor(sim.front / 4);
@@ -361,13 +304,13 @@ export class Site {
     const col = new THREE.Color(), wet = new THREE.Color('#5c4936'), dry = new THREE.Color('#a18b6b'), n = this.mouldSlots.length;
     if (Math.floor(t * 4) !== this.wet.value) {
       this.wet.value = Math.floor(t * 4);
-      const M = new THREE.Matrix4();
+      const M = new THREE.Matrix4(), size = new THREE.Vector3();
       this.mouldSlots.forEach((p, i) => {
         let age = 1;
-        for (let k = 0; k < 3; k++) { const lead = Math.floor((((t * 1.6 + k * 174) % 522) / 522) * n); age = Math.min(age, wrap(lead - i, n) / (n / 3)); }
+        for (let k = 0; k < 3; k++) { const lead = Math.floor(((t * 1.6 + k * n / 3) % n)); age = Math.min(age, wrap(lead - i, n) / (n / 3)); }
         this.mould.setColorAt(i, col.copy(wet).lerp(dry, Math.pow(age, 0.6)));
         const s = age > 0.97 ? 0 : 1;
-        this.mould.setMatrixAt(i, M.makeScale(s, s, s).setPosition(p.x, p.y, p.z));
+        this.mould.setMatrixAt(i, M.makeRotationY(this.mouldTurn[i]).scale(size.setScalar(s)).setPosition(p.x, p.y, p.z));
       });
       this.mould.instanceColor!.needsUpdate = true; this.mould.instanceMatrix.needsUpdate = true;
     }

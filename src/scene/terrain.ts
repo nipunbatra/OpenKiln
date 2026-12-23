@@ -122,7 +122,7 @@ function card(w: number, h: number, m: THREE.Matrix4, normal: (p: THREE.Vector3)
 }
 
 /** One tree: forked trunk and a crown of leaf clusters. */
-function treeShape(seed: number, tall: number, spread: number): { wood: THREE.BufferGeometry; crown: THREE.BufferGeometry } {
+function treeShape(seed: number, tall: number, spread: number, leaves = 170, size = 1): { wood: THREE.BufferGeometry; crown: THREE.BufferGeometry } {
   const r = rng(seed), wood: THREE.BufferGeometry[] = [], cards: THREE.BufferGeometry[] = [], centre = new THREE.Vector3(0, tall * 0.68, 0);
   const limb = (a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number) => {
     const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r1, r0, d.length(), 7, 1).translate(0, d.length() / 2, 0);
@@ -136,9 +136,9 @@ function treeShape(seed: number, tall: number, spread: number): { wood: THREE.Bu
   }
   tips.push(new THREE.Vector3(0, tall * 0.86, 0));
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
-  for (let i = 0; i < 170; i++) {
+  for (let i = 0; i < leaves; i++) {
     const t = tips[i % tips.length], a = r() * 6.28, q = Math.acos(2 * r() - 1), d = Math.cbrt(r()) * spread * 0.50;
-    const c = new THREE.Vector3(t.x + Math.sin(q) * Math.cos(a) * d, t.y + Math.cos(q) * d * 0.72, t.z + Math.sin(q) * Math.sin(a) * d), s = spread * (0.30 + r() * 0.24);
+    const c = new THREE.Vector3(t.x + Math.sin(q) * Math.cos(a) * d, t.y + Math.cos(q) * d * 0.72, t.z + Math.sin(q) * Math.sin(a) * d), s = Math.max(1.5, spread) * (0.30 + r() * 0.24) * size;
     M.compose(c, Q.setFromEuler(E.set(r() * 6.28, r() * 6.28, r() * 6.28)), one);
     cards.push(card(s, s, M, (p) => p.clone().sub(centre).multiply(new THREE.Vector3(1, 1.25, 1)).normalize().add(new THREE.Vector3(0, 0.35, 0)).normalize(),
       (p) => { const k = p.clone().sub(centre).length() / (spread * 1.05); return Math.min(1.35, 0.62 + 0.55 * k + 0.35 * (p.y - centre.y) / tall); }));
@@ -156,13 +156,19 @@ export function trees(yard: Yard): THREE.Group {
   }
   const bark = new THREE.MeshStandardMaterial({ color: '#6b5844', roughness: 1 }), leaf = cardMaterial(texture('leaves'), '#ffffff', 0.40, 0.10);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
-  [treeShape(3, 6.4, 3.4), treeShape(11, 7.6, 3.0), treeShape(29, 5.4, 3.9)].forEach((shape, v) => {
-    const mine = spots.filter((_, i) => i % 3 === v), w = new THREE.InstancedMesh(shape.wood, bark, mine.length), c = new THREE.InstancedMesh(shape.crown, leaf, mine.length);
+  const plain = spots.length, rows: [number, number, number][] = [], far: [number, number, number][] = [];
+  for (const [x0, z0, along] of [[-150, -96, 1], [96, 104, 1], [-118, 40, 0], [172, -60, 0]]) for (let i = 0; i < 26; i++) {
+    const d = i * 3.4 + (r() - 0.5) * 1.2; if (r() < 0.12) continue;
+    rows.push([x0 + (along ? d : (r() - 0.5)), z0 + (along ? (r() - 0.5) : d), 0.75 + r() * 0.45]);
+  }
+  for (let i = 0; i < 330; i++) { const a = r() * 6.28, d = 272 + r() * 46 + 20 * Math.sin(a * 5); far.push([Math.cos(a) * d, Math.sin(a) * d, 0.9 + r() * 0.9]); }
+  [treeShape(3, 6.4, 3.4), treeShape(11, 7.6, 3.0), treeShape(29, 5.4, 3.9), treeShape(41, 14, 1.9), treeShape(7, 8, 4.4, 26, 2.1)].forEach((shape, v) => {
+    const mine = v === 3 ? rows : v === 4 ? far : spots.filter((_, i) => i < plain && i % 3 === v), w = new THREE.InstancedMesh(shape.wood, bark, mine.length), c = new THREE.InstancedMesh(shape.crown, leaf, mine.length);
     mine.forEach(([x, z, k], i) => {
       M.compose(new THREE.Vector3(x, 0, z), Q.setFromAxisAngle(up, r() * 6.28), new THREE.Vector3(k, k * (0.9 + r() * 0.25), k));
       w.setMatrixAt(i, M); c.setMatrixAt(i, M); c.setColorAt(i, col.setHSL(0.17 + r() * 0.07, 0.10 + r() * 0.18, 0.74 + r() * 0.2));
     });
-    w.castShadow = c.castShadow = true; c.receiveShadow = true;
+    w.castShadow = c.castShadow = v < 3; c.receiveShadow = v < 4; // the rest stand beyond the shadow map
     out.add(w, c);
   });
   return out;
@@ -230,23 +236,52 @@ export function heap(radius: number, height: number, seed: number, mat: THREE.Ma
   return m;
 }
 
-/** Separate bricks in stacks and rows, each with its own scorching and grain. */
-export function looseBrick(): THREE.MeshStandardMaterial {
+/** Separate bricks in stacks and rows. `size` is the box they are drawn with. */
+export function looseBrick(size: [number, number, number], dust = 0.5): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
-    sh.vertexShader = 'varying vec3 vP;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-      vP = (modelMatrix * ${'#ifdef USE_INSTANCING'}
-      instanceMatrix *
-      #endif
-      vec4(transformed, 1.0)).xyz;`.replace('modelMatrix * #ifdef', 'modelMatrix *\n#ifdef'));
-    sh.fragmentShader = 'varying vec3 vP;\n' + NOISE + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.uniforms.uHalf = { value: new THREE.Vector3(...size).multiplyScalar(0.5) }; sh.uniforms.uDust = { value: dust };
+    sh.vertexShader = 'varying vec3 vP, vO; varying float vUp;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vO = position; vUp = normal.y;
+      #ifdef USE_INSTANCING
+        vP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      #else
+        vP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      #endif`);
+    sh.fragmentShader = 'varying vec3 vP, vO; varying float vUp; uniform vec3 uHalf; uniform float uDust;\n' + NOISE + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 q = vP.xy * 1.0 + vP.zz * vec2(0.73, 1.31);
-      float fd = 1.0 - smoothstep(14.0, 60.0, length(vP - cameraPosition));
+      float dist = length(vP - cameraPosition), fd = 1.0 - smoothstep(14.0, 60.0, dist);
+      vec3 e3 = uHalf - abs(vO); float m = e3.x + e3.y + e3.z - max(e3.x, max(e3.y, e3.z)) - min(e3.x, min(e3.y, e3.z));
+      float wear = gf(q * 9.0), w = max(0.007 + 0.006 * wear, fwidth(m) * 0.8);
+      diffuseColor.rgb *= 1.0 - 0.62 * (1.0 - smoothstep(0.0, w, m));
       diffuseColor.rgb *= 0.78 + 0.42 * gf(q * 6.0) + (gf(q * 46.0) - 0.5) * 0.5 * fd;
+      float film = uDust * (0.30 + 0.70 * smoothstep(0.5, 0.9, vUp)) * smoothstep(0.38, 0.70, gf(vP.xz * 1.1 + vP.y * 0.7));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.405, 0.30), film * 0.62);
       diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 0.5, vP.y));`);
   };
   return mat;
+}
+
+/** Join the fixed parts of an object, so that each material needs one draw call. */
+export function mergeStatic(root: THREE.Group): THREE.Group {
+  root.updateMatrixWorld(true);
+  const inverse = root.matrixWorld.clone().invert(), by = new Map<THREE.Material, { geo: THREE.BufferGeometry[]; first: THREE.Mesh }>(), used: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || (m as unknown as THREE.SkinnedMesh).isSkinnedMesh || Array.isArray(m.material)) return;
+    const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(inverse.clone().multiply(m.matrixWorld));
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    const e = by.get(m.material) ?? { geo: [], first: m };
+    e.geo.push(g); by.set(m.material, e); used.push(m);
+  });
+  for (const m of used) m.removeFromParent();
+  for (const [mat, { geo, first }] of by) {
+    const m = new THREE.Mesh(mergeGeometries(geo), mat);
+    m.castShadow = first.castShadow; m.receiveShadow = first.receiveShadow; m.userData.part = first.userData.part;
+    root.add(m);
+  }
+  return root;
 }
 
 /** Casts the shadow of a stack in place of its many bricks. */

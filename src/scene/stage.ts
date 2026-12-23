@@ -43,7 +43,7 @@ export class Stage {
     this.host = host; this.labelRoot = labelRoot;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.9;
+    this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -81,7 +81,7 @@ export class Stage {
 
   setWorlds(worlds: World[]): void {
     this.worlds = worlds;
-    for (const w of worlds) { w.scene.environment = this.skyLight(); w.scene.environmentIntensity = 0.62; }
+    for (const w of worlds) { w.scene.environment = this.skyLight(); w.scene.environmentIntensity = 0.44; }
     this.updateFrames(true);
     this.resize();
     this.applyLayers();

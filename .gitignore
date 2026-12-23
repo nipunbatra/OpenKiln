@@ -5,3 +5,5 @@ dist-single/
 *.blend1
 chamber.json
 out/
+.vitest/
+__pycache__/

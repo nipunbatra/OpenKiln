@@ -115,6 +115,12 @@ function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, sec
       color = `float a = ahead(vS); float edge = (h11(floor(vS * 7.0)) - 0.5) * 0.3;
         if (uCover < 0.5 || a < uRange.x + 2.2 + edge || a > uRange.z + edge) discard;
         ${WEATHER}
+        // Trodden lines, drifts of brick dust, and coal spilt where fuel is fed
+        float drift = fbm3(vWP * 0.55 + 21.0), patchy = vnoise(vWP * vec3(0.9, 1.0, 0.9) + 7.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.47, 0.30, 0.225), 0.38 * smoothstep(0.50, 0.78, drift));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.55, 0.49), 0.50 * smoothstep(0.52, 0.80, patchy) * (1.0 - smoothstep(0.50, 0.72, drift)));
+        float feed = smoothstep(-uRange.w - 9.0, -uRange.w, a) * (1.0 - smoothstep(4.0, 22.0, a));
+        diffuseColor.rgb *= 1.0 - (0.12 + 0.40 * feed) * smoothstep(0.52, 0.86, fbm3(vWP * 1.6 + 60.0));
         float baked = smoothstep(240.0, 900.0, kilnState(vS).r);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.80, 0.72, 0.66), baked * (0.55 + 0.45 * vnoise(vWP * 1.7)));
         kHeat = heatRamp(kilnState(vS).r); kOn = uHeat * 0.92;`;
@@ -160,8 +166,8 @@ function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, sec
         float rad = length(vObj.xz);
         // A few holes stand open at any moment; the rest show a faint rim of light
         float slot = floor(uTime * 0.16 + vA.w * 9.0), open = step(0.74, h11(vA.w * 913.0 + slot * 17.3));
-        act *= mix(0.16 * smoothstep(0.075, 0.12, rad), 1.0, open) * (1.0 - smoothstep(0.11, 0.21, rad));`;
-      emissive = `totalEmissiveRadiance += vec3(1.0, 0.30, 0.05) * act * 1.7 * (0.65 + 0.35 * sin(uTime * 5.0 + vA.w * 20.0));`;
+        act *= mix(0.16 * smoothstep(0.075, 0.12, rad), 1.0, open) * (1.0 - smoothstep(0.085, 0.135, rad));`;
+      emissive = `totalEmissiveRadiance += vec3(1.0, 0.27, 0.04) * act * 1.25 * (0.65 + 0.35 * sin(uTime * 5.0 + vA.w * 20.0));`;
     } else if (mode === 'solid') {
       color = WEATHER;
     } else if (mode === 'sweep') {
@@ -197,4 +203,18 @@ export function kilnMaterial(
     side: mode === 'solid' || mode === 'sweep' || mode === 'cover' ? THREE.DoubleSide : THREE.FrontSide,
   });
   return patch(mat, u, mode, new THREE.Color(section));
+}
+
+/** Shadow of the ash cover: only where the cover lies, not over the empty trench. */
+export function coverShadow(u: KilnUniforms): THREE.MeshDepthMaterial {
+  const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = 'attribute float aS; varying float vS;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = aS;');
+    sh.fragmentShader = 'varying float vS; uniform float uL, uFront; uniform vec4 uRange;\n' + sh.fragmentShader
+      .replace('void main() {', `void main() {
+        float a = mod(vS - uFront - uRange.x, uL) + uRange.x;
+        if (a < uRange.x + 1.0 || a > uRange.y - 1.0) discard;`);
+  };
+  return mat;
 }

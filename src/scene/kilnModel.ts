@@ -5,7 +5,7 @@ import { STACK_HEIGHT } from '../sim/setting';
 import type { KilnSim } from '../sim/solver';
 import { KILNS } from '../sim/kilns';
 import { BrickField } from './bricks';
-import { kilnMaterial, makeUniforms, type KilnUniforms } from './materials';
+import { coverShadow, kilnMaterial, makeUniforms, type KilnUniforms } from './materials';
 import { crossSheet, outward, sweep } from './sweep';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { concrete, rng } from './textures';
@@ -83,7 +83,9 @@ export class KilnModel {
       return m;
     };
 
-    add(sweep(L, [{ r: 1, y: 0.02 }, { r: 0, y: 0.02 }], brickUv), thermal, 'trench', false);
+    // Trampled floor of ash, brick dust and soil
+    const floor = kilnMaterial(u, 'sweep', { ...surface('soil', 1.2), color: '#e2b79f' }, '#6e5843');
+    add(sweep(L, [1, 0.75, 0.5, 0.25, 0].map((r) => ({ r, y: 0.02 })), [TILE.soil, TILE.soil], undefined, (x, z) => 0.02 + rough(x * 0.7, z * 0.7) * 0.035), floor, 'trench', false);
     add(sweep(L, [{ r: 0, y: 0 }, { r: 0, y: H }], brickUv), thermal, 'island');
     // Outer wall and earth bank form one closed ring with openings at the gates
     add(sweep(L, [{ r: 1, y: H }, { r: 1, y: 0 }, { r: 1, off: WALL, y: 0 }, { r: 1, off: WALL, y: H }, { r: 1, y: H }], brickUv, inGate), wallMat, 'outerWall');
@@ -116,8 +118,9 @@ export class KilnModel {
     const cover = kilnMaterial(u, 'cover', { ...surface('ash', 1.4) }, '#66574a');
     const across = Array.from({ length: 15 }, (_, i) => 1 - i / 14);
     const y0 = STACK_HEIGHT + 0.03, y1 = STACK_HEIGHT + 0.27;
-    add(sweep(L, [...across.map((r) => ({ r, y: y1 })), { r: 0, y: y0 }, { r: 1, y: y0 }, { r: 1, y: y1 }], [TILE.ash, TILE.ash], undefined,
+    const ashMesh = add(sweep(L, [...across.map((r) => ({ r, y: y1 })), { r: 0, y: y0 }, { r: 1, y: y0 }, { r: 1, y: y1 }], [TILE.ash, TILE.ash], undefined,
       (x, z, p) => (p.y === y1 ? coverRelief(x, z) : 0)), cover, 'ash');
+    ashMesh.customDepthMaterial = coverShadow(u);
     this.buildCaps(y1);
 
     // Flue ducts under the island
@@ -250,8 +253,8 @@ export class KilnModel {
     const mesh = new THREE.InstancedMesh(geo, kilnMaterial(this.u, 'cap', { vertexColors: true, roughness: 0.78 }), list.length);
     const A = new Float32Array(list.length * 4), B = new Float32Array(list.length * 3).fill(1), m = new THREE.Matrix4(), r = rng(4);
     list.forEach(([s, q], i) => {
-      const [x, z] = L.point(s, q);
-      mesh.setMatrixAt(i, m.makeTranslation(x, y + coverRelief(x, z), z));
+      const [x0, z0] = L.point(s, q), x = x0 + (r() - 0.5) * 0.13, z = z0 + (r() - 0.5) * 0.13;
+      mesh.setMatrixAt(i, m.makeRotationY(r() * 6.28).setPosition(x, y + coverRelief(x, z) - r() * 0.02, z));
       A.set([s, q, 0, r()], i * 4);
     });
     geo.setAttribute('iA', new THREE.InstancedBufferAttribute(A, 4));

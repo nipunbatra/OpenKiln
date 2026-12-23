@@ -1,6 +1,6 @@
 {
   "name": "openkiln",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Interactive 3D model and reduced-order simulator of South Asian brick kilns",
   "type": "module",
   "license": "MIT",
@@ -13,6 +13,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "export:setting": "tsx scripts/export-setting.ts",
+    "quality": "npm run build && python3 scripts/quality/measure.py",
     "docs:parameters": "tsx scripts/parameters.ts"
   },
   "dependencies": {

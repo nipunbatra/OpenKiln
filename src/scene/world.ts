@@ -20,8 +20,8 @@ export class World {
     this.flow = new Airflow(sim, this.model);
     this.plume = new Plume(sim, this.model);
     this.scene.add(this.site.group, this.model.group, this.flow.group, this.plume.group);
-    this.scene.add(new THREE.HemisphereLight('#dfe8f2', '#8f7c64', 0.55));
-    const sun = new THREE.DirectionalLight('#ffecd0', 3.3);
+    this.scene.add(new THREE.HemisphereLight('#dfe8f2', '#8f7c64', 0.30));
+    const sun = new THREE.DirectionalLight('#ffe9c9', 4.3);
     sun.position.set(62, 74, 58);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);

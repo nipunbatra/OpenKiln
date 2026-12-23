@@ -117,6 +117,7 @@ export class Airflow {
     out.set(x, m.y, z);
   }
 
+  private odd = 0;
   private readonly v = new THREE.Vector3();
 
   /** Position for a marker at path distance q back along its own route. */
@@ -150,7 +151,10 @@ export class Airflow {
     this.p.mat.uniforms.uScale.value = scale;
     this.laneCentres();
     const span = wrap((sim.activeFlues[0] ?? 0) - inlet, L.L);
+    // Half of the markers move in each frame, by twice the step
+    this.odd = 1 - this.odd; dt *= 2;
     this.markers.forEach((m, i) => {
+      if ((i & 1) !== this.odd && m.t !== 0) return;
       if (m.q > 0 && m.q <= 1 && m.t === 0) { m.q *= span; m.t = 1; }
       const s = wrap(inlet + m.q, L.L), c = Math.floor(s / sim.dx) % sim.n;
       const T = m.q < span ? sim.gasT[c] : sim.metrics.flueT;

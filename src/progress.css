@@ -1,0 +1,48 @@
+body.doc { display: block; height: auto; overflow: auto }
+.doc header { position: sticky; top: 0; background: var(--bg); z-index: 5; gap: 14px }
+.doc h1 a { text-decoration: none }
+.here { color: var(--soft) }
+.doc main { display: block; max-width: 1120px; margin: 0 auto; padding: 36px 20px 80px }
+.doc h2 { font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -0.015em; margin: 56px 0 10px; text-wrap: balance }
+.doc h2:first-child { margin-top: 0 }
+.doc h3 { font-size: 16px; font-weight: 600; margin: 20px 0 6px }
+.doc p { max-width: 70ch }
+.doc p + p { margin-top: 10px }
+.doc .soft { color: var(--soft) }
+
+.views { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 18px 0 12px }
+.views button { border: 0; background: none; padding: 6px 0; color: var(--soft); border-bottom: 2px solid transparent }
+.views button[aria-pressed=true] { color: var(--ink); font-weight: 600; border-color: var(--ink) }
+.pair { position: relative; aspect-ratio: 3 / 2; background: var(--fill); overflow: hidden }
+.pair img { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
+.pair .old { clip-path: inset(0 calc(100% - var(--at)) 0 0) }
+.pair i { position: absolute; top: 0; bottom: 0; left: var(--at); width: 2px; margin-left: -1px; background: #fff; pointer-events: none }
+.pair i::after { content: ''; position: absolute; top: 50%; left: 50%; width: 30px; height: 30px; margin: -15px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 9px #fff, inset 0 0 0 11px #111214 }
+.pair input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y }
+.pair:focus-within { outline: 2px solid var(--b); outline-offset: 2px }
+.pick { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px }
+.pick select { background: var(--bg); border: 1px solid var(--line); height: 34px; padding: 0 8px }
+
+.wide { overflow-x: auto; margin-top: 18px }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+th, td { text-align: right; padding: 8px 0 8px 18px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap }
+th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; min-width: 210px; font-weight: 400 }
+thead th { font-weight: 600; border-bottom-color: var(--ink); vertical-align: bottom }
+tbody th[colspan] { font-weight: 600; padding-top: 22px }
+td small { display: block; color: var(--soft); font-size: 13px }
+td.now { font-weight: 650 }
+
+.dots { display: block; width: 100%; height: auto; margin-top: 14px; font-family: var(--sans); overflow: visible }
+.key { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; font-size: 14px }
+.key span { display: inline-flex; align-items: center; gap: 7px }
+.key i { width: 11px; height: 11px; border-radius: 50% }
+.key i.band { border-radius: 0; width: 22px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--line) }
+
+.release { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 0 28px; border-top: 1px solid var(--ink); padding: 18px 0 26px; margin-top: 18px }
+.release h3 { margin: 0; font-size: 19px }
+.release time { color: var(--soft); font-size: 14px }
+.release h4 { margin: 14px 0 4px; font-size: 15px; font-weight: 600 }
+.release div > h4:first-child { margin-top: 0 }
+.release ul { margin: 0; padding-left: 18px; max-width: 72ch }
+.release li + li { margin-top: 4px }
+@media (max-width: 640px) { .release { grid-template-columns: minmax(0, 1fr); gap: 6px } .doc h2 { font-size: 22px } }
