@@ -1,0 +1,9 @@
+{
+ "seed": 1, "region": "bengal", "day": "2024-01-15", "hour": 10.5, "extent": 1500,
+ "factors": {"kiln": "punjab"}, "kilns": ["fcbtk", "idzz", "ndzz"], "focus": 0,
+ "views": [
+  {"name": "drone", "kind": "drone", "distance": 125, "pitch": 32, "heading": 25, "size": [1360, 850]},
+  {"name": "satellite", "kind": "vhr", "gsd": 0.5, "size": 512, "off_nadir": 8, "look": "dark"},
+  {"name": "sentinel2", "kind": "sentinel2", "gsd": 10, "size": 128}
+ ]
+}
