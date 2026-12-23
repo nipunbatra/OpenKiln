@@ -194,3 +194,16 @@ export function sprite(): THREE.CanvasTexture {
   g.fillStyle = q; g.fillRect(0, 0, 64, 64);
   return toTexture(c, false);
 }
+
+let noise: THREE.DataTexture | undefined;
+/** Tileable noise lookup: R is layered noise, G is a single smooth octave. One repeat spans 16 cells. */
+export function noiseTexture(): THREE.DataTexture {
+  if (noise) return noise;
+  const n = 512, soft = noiseField(n, 16, 301), a = noiseField(n, 43, 302), b = noiseField(n, 110, 303), data = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) data.set([(soft[i] * 0.55 + a[i] * 0.3 + b[i] * 0.15) * 255, soft[i] * 255, a[i] * 255, 255], i * 4);
+  noise = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+  noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
+  noise.magFilter = THREE.LinearFilter; noise.minFilter = THREE.LinearMipmapLinearFilter; noise.generateMipmaps = true;
+  noise.needsUpdate = true;
+  return noise;
+}

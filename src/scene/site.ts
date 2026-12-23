@@ -167,6 +167,9 @@ export class Site {
     const c = this.spots.drying, items: [number, number, number, number, number][] = [];
     for (let row = 0; row < 15; row++) {
       const z = c.z - 13 + row * 1.9, len = 20 + Math.floor(r() * 5) * 2, x0 = c.x - 14 + (r() - 0.5) * 3;
+      for (let q = 0; q < len / 0.17; q += 48) {
+        const w = (Math.min(q + 45, len / 0.17) - q) * 0.17, b = shadowBox(w, 0.86, 0.2); b.position.set(x0 + q * 0.17 + w / 2 - 0.08, 0.46, z); this.group.add(b);
+      }
       for (let i = 0; i < len / 0.17; i++) {
         if (Math.floor(i / 48) % 1 === 0 && i % 48 > 44) continue;
         for (let k = 0; k < 8; k++) items.push([x0 + i * 0.17, 0.06 + k * 0.114, z, (i + k) % 2 ? 0.42 : -0.42, r()]);
@@ -178,7 +181,7 @@ export class Site {
       mesh.setMatrixAt(i, M.makeRotationY(a + (s - 0.5) * 0.16).setPosition(x + (s - 0.5) * 0.012, y, z + noise2(x * 0.6, z * 3) * 0.05));
       mesh.setColorAt(i, col.set('#b3a082').multiplyScalar(0.80 + ((s * 7.13) % 1) * 0.34));
     });
-    mesh.castShadow = mesh.receiveShadow = true; mesh.userData.part = 'drying'; mesh.frustumCulled = false;
+    mesh.receiveShadow = true; mesh.userData.part = 'drying'; mesh.frustumCulled = false;
     this.group.add(mesh);
   }
 

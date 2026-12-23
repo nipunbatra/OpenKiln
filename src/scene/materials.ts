@@ -3,7 +3,7 @@
  * texture, so bricks, ash cover and floor always show the same solution.
  */
 import * as THREE from 'three';
-import { HEAT_MAX, heatLut } from './textures';
+import { HEAT_MAX, heatLut, noiseTexture } from './textures';
 
 export interface KilnUniforms {
   /** R brick °C, G peak °C, B gas °C, A structure °C, along s. */
@@ -55,13 +55,10 @@ vec3 glow(float T) {
 
 const RGB_HASH = /* glsl */`
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
-float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-float vnoise(vec3 p) {
-  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
-}
-float fbm3(vec3 p) { return vnoise(p) * 0.55 + vnoise(p * 2.7 + 4.1) * 0.3 + vnoise(p * 6.9 + 9.7) * 0.15; }
+uniform sampler2D uNoise;
+vec2 flat3(vec3 p) { return (p.xz + p.y * vec2(0.73, 0.61)) / 16.0; }
+float vnoise(vec3 p) { return texture2D(uNoise, flat3(p)).g; }
+float fbm3(vec3 p) { return texture2D(uNoise, flat3(p)).r; }
 // Tilt the shading normal by the slope of a height given in metres
 vec3 relief(vec3 n, float h) {
   vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, n), r2 = cross(n, px);
@@ -84,7 +81,7 @@ type Mode = 'solid' | 'sweep' | 'cover' | 'brick' | 'block' | 'cap';
 
 function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, section: THREE.Color): THREE.MeshStandardMaterial {
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u, { uSection: { value: section } });
+    Object.assign(sh.uniforms, u, { uSection: { value: section }, uNoise: { value: noiseTexture() } });
     const inst = mode === 'brick' || mode === 'block' || mode === 'cap';
     let vHead = HEAD + 'varying vec3 vWP; varying float vS;\n';
     let vMain = '';

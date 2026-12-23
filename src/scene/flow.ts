@@ -14,7 +14,7 @@ import type { KilnModel } from './kilnModel';
 import { texture } from './assets';
 import { heatColor, rng, sprite } from './textures';
 
-const TRAIL = 9;
+const TRAIL = 7;
 
 interface Marker { q: number; lane: number; y: number; strip: number; seed: number; stage: 0 | 1 | 2 | 3; flue: number; t: number }
 
@@ -53,7 +53,7 @@ export class Airflow {
   private readonly r = rng(41);
   private widths: { key: string; centres: number[] } = { key: '', centres: [] };
 
-  constructor(private readonly sim: KilnSim, private readonly model: KilnModel, readonly count = 1100) {
+  constructor(private readonly sim: KilnSim, private readonly model: KilnModel, readonly count = 900) {
     this.p = points(count * TRAIL, THREE.NormalBlending, false);
     this.p.obj.renderOrder = 10;
     this.group.add(this.p.obj);
@@ -68,7 +68,11 @@ export class Airflow {
     return m;
   }
 
+  private laneSetting?: unknown;
+  private laneGap = 0;
   private laneCentres(): number[] {
+    if (this.laneSetting === this.sim.params.setting.arrangement && this.laneGap === this.sim.params.setting.columnGap) return this.widths.centres;
+    this.laneSetting = this.sim.params.setting.arrangement; this.laneGap = this.sim.params.setting.columnGap;
     const st = this.sim.params.setting, key = `${st.arrangement}${st.lines}${st.columnGap}`;
     if (key !== this.widths.key) {
       const { widths, gap } = columnPattern({ ...st, arrangement: 'straight', columnGap: st.arrangement === 'straight' ? st.columnGap : 0.196 }, this.sim.layout.W);
@@ -77,6 +81,15 @@ export class Airflow {
       this.widths = { key, centres: c.map((v) => v / this.sim.layout.W) };
     }
     return this.widths.centres;
+  }
+
+  private gateKey = '';
+  private gateList: [number, number][][] = [];
+  /** Passages at the ends of even and odd chambers. */
+  private openings(): [number, number][][] {
+    const { arrangement } = this.sim.params.setting;
+    if (arrangement !== this.gateKey) { this.gateKey = arrangement; this.gateList = [gates(arrangement, this.sim.layout.W, 0), gates(arrangement, this.sim.layout.W, 1)]; }
+    return this.gateList;
   }
 
   /** Lateral position (0 inner, 1 outer) and s for a distance along the trench. */
@@ -89,10 +102,10 @@ export class Airflow {
       const n = Math.round(seg.length / CHAMBER), c = seg.length / n;
       const f = (s - seg.s0) / c, i = Math.min(n - 1, Math.floor(f)), t = f - i;
       const k = m.strip % passes;
-      const mid = (g: [number, number][], jitter: number) => (g[k][0] + (g[k][1] - g[k][0]) * jitter) / L.W;
-      const j = ((m.seed >> (i % 13)) & 7) / 8;
-      const a = i === 0 ? lane : mid(gates(p.setting.arrangement, L.W, i - 1), j);
-      const b = mid(gates(p.setting.arrangement, L.W, i), j);
+      const j = ((m.seed >> (i % 13)) & 7) / 8, open = this.openings();
+      const g0 = open[(i + 1) % 2][k], g1 = open[i % 2][k];
+      const a = i === 0 ? lane : (g0[0] + (g0[1] - g0[0]) * j) / L.W;
+      const b = (g1[0] + (g1[1] - g1[0]) * j) / L.W;
       // Cross the trench in one of the gaps between lines, then pass the gate.
       const lines = p.setting.lines, slot = 1 + ((m.seed >> (i % 7)) % (lines - 1));
       const at = slot / lines, tot = 1 + Math.abs(b - a) * L.W / c, x = t * tot;
@@ -135,6 +148,7 @@ export class Airflow {
     const inlet = wrap(sim.front + sim.tail, L.L);
     const { pos, tint, size } = this.p;
     this.p.mat.uniforms.uScale.value = scale;
+    this.laneCentres();
     const span = wrap((sim.activeFlues[0] ?? 0) - inlet, L.L);
     this.markers.forEach((m, i) => {
       if (m.q > 0 && m.q <= 1 && m.t === 0) { m.q *= span; m.t = 1; }

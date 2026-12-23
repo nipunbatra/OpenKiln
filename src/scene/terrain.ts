@@ -3,21 +3,21 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Layout } from '../sim/layout';
 import { TILE, noise2, rough, texture } from './assets';
-import { landscape, rng } from './textures';
+import { landscape, noiseTexture, rng } from './textures';
 
 export interface Yard { x: number; z: number }
 
 const NOISE = /* glsl */`
-float gh(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(gh(i), gh(i + vec2(1,0)), f.x), mix(gh(i + vec2(0,1)), gh(i + vec2(1,1)), f.x), f.y); }
-float gf(vec2 p) { return gn(p) * 0.5 + gn(p * 2.3 + 7.0) * 0.3 + gn(p * 5.1 + 3.0) * 0.2; }
+uniform sampler2D uNoise;
+float gf(vec2 p) { return texture2D(uNoise, p / 16.0).r; }
 `;
+const withNoise = (sh: { uniforms: Record<string, THREE.IUniform> }) => { sh.uniforms.uNoise = { value: noiseTexture() }; };
 
 /** Fields to the horizon, with fine variation so that they hold up close by. */
 export function fields(size: number, yard: Yard): THREE.Mesh {
   const mat = new THREE.MeshStandardMaterial({ map: landscape(2048, size, yard), roughness: 1 });
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.vertexShader = 'varying vec3 vP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = 'varying vec3 vP;\n' + NOISE + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       float fd = 1.0 - smoothstep(40.0, 190.0, length(vP - cameraPosition));
@@ -77,6 +77,7 @@ export function workingGround(yard: Yard, k: Marks): THREE.Mesh {
   const mat = new THREE.MeshStandardMaterial({ map: sheet, roughness: 1, transparent: true, depthWrite: false });
   const U = { uSoil: { value: texture('soil') }, uSoilN: { value: texture('soilN') }, uYard: { value: new THREE.Vector2(yard.x, yard.z) } };
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     Object.assign(sh.uniforms, U);
     sh.vertexShader = 'varying vec3 vP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = 'varying vec3 vP; uniform sampler2D uSoil, uSoilN; uniform vec2 uYard;\n' + NOISE + sh.fragmentShader
@@ -233,6 +234,7 @@ export function heap(radius: number, height: number, seed: number, mat: THREE.Ma
 export function looseBrick(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   mat.onBeforeCompile = (sh) => {
+    withNoise(sh);
     sh.vertexShader = 'varying vec3 vP;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vP = (modelMatrix * ${'#ifdef USE_INSTANCING'}
       instanceMatrix *

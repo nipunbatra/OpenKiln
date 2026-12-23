@@ -34,7 +34,8 @@ export class Stage {
   private tween: { t: number; p0: THREE.Vector3; q0: THREE.Vector3; p1: THREE.Vector3; q1: THREE.Vector3 } | null = null;
   private frameNo = 0;
   private slow = 0;
-  private quality = 2;
+  /** Detail level, 3 (full) to 0. It falls when frames take too long. */
+  private quality = 3;
   private readonly ray = new THREE.Raycaster();
   private selected = '';
 
@@ -46,7 +47,7 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(this.ratio());
     this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.setAttribute('aria-label', 'Three-dimensional view of the kiln. Drag to rotate, scroll to zoom, click a component for an explanation.');
     this.renderer.domElement.setAttribute('role', 'img');
@@ -248,11 +249,11 @@ export class Stage {
       wd.update(dt, scale, this.layers.flow, this.view !== 'plan');
       const cam = this.cams[i];
       const [fx, fz] = this.focusPoint(wd, i);
-      const near = this.quality === 0 ? 1 : this.quality === 1 ? 3 : this.view === 'site' ? 4 : this.view === 'plan' ? 6 : 8;
-      wd.model.bricks.focus(fx, fz, n > 1 ? Math.min(6, near) : near, (s) => wd.sim.loaded[Math.floor(wrap(s, wd.sim.layout.L) / wd.sim.dx) % wd.sim.n] === 1);
+      const near = this.quality === 0 ? 1 : this.quality === 1 ? 2 : this.view === 'site' ? 2 : this.view === 'plan' ? 3 : 6;
+      wd.model.bricks.focus(fx, fz, n > 1 ? Math.min(4, near) : near, (s) => wd.sim.loaded[Math.floor(wrap(s, wd.sim.layout.L) / wd.sim.dx) % wd.sim.n] === 1);
       const y = h - (i + 1) * vh;
       r.setViewport(0, y, w, vh); r.setScissor(0, y, w, vh); r.setScissorTest(true);
-      if (this.frameNo % (this.quality > 1 ? 2 : 8) === 1 || this.frameNo < 4) r.shadowMap.needsUpdate = true;
+      if ((this.frameNo + i * 3) % (this.quality > 1 ? 6 : 14) === 1 || this.frameNo < 4) r.shadowMap.needsUpdate = true;
       const fog = wd.scene.fog as THREE.Fog;
       fog.near = this.view === 'plan' ? 2000 : 170; fog.far = this.view === 'plan' ? 4000 : 520;
       r.render(wd.scene, cam);
@@ -268,13 +269,16 @@ export class Stage {
     return [this.frames[1].origin.x, this.frames[1].origin.z];
   }
 
+  private ratio(): number { return Math.min([0.8, 1, 1.4, 1.75][this.quality], window.devicePixelRatio || 1); }
+
   private adapt(dt: number): void {
     if (this.frameNo < 12 || document.hidden) return;
+    // Step down one level after about a second below 36 frames per second.
     const w = dt > 0.09 ? 0.2 : 0.04;
-    this.slow = this.slow * (1 - w) + (dt > 0.045 ? w : 0);
-    if (this.slow > 0.7 && this.quality > 0) {
+    this.slow = this.slow * (1 - w) + (dt > 1 / 36 ? w : 0);
+    if (this.slow > 0.62 && this.quality > 0) {
       this.quality--; this.slow = 0;
-      this.renderer.setPixelRatio(this.quality === 1 ? Math.min(1.25, window.devicePixelRatio) : 0.85);
+      this.renderer.setPixelRatio(this.ratio());
       this.resize();
     }
     if (this.frameNo % 30 === 0) this.onStats?.({ fps: 1 / dt, bricks: this.worlds.reduce((a, w) => a + w.model.bricks.drawn, 0) });
