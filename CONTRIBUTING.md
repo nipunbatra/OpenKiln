@@ -13,7 +13,3 @@ Frame rates come from a real computer. After publishing, enter them as `speed` f
 ## Choosing what to improve
 
 Start with the view that is furthest from photographs on the [progress page](https://nipunbatra.github.io/OpenKiln/progress.html) and with the known faults of the latest version. Do not tune towards the measure alone: a change that lowers the distance but looks worse is a regression.
-
-## Two threads
-
-`docs/EXCHANGE.md` describes how work on the model and on satellite imagery is divided.
