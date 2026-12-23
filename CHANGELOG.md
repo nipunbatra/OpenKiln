@@ -2,6 +2,28 @@
 
 Newest version first. Every version has an entry here and a set of measurements in `src/data/quality.json`. Both are shown at <https://nipunbatra.github.io/OpenKiln/progress.html>.
 
+## 0.4.0 (2026-12-23)
+
+A working yard. Its arrangement follows photographs of operating kilns, chiefly the aerial view [Brickfield on the bank of Surma](https://commons.wikimedia.org/wiki/File:Brickfield_on_the_bank_of_Surma.jpg).
+
+### Added
+- Sale stacks that fill the ground round the kiln and leave lanes between them, with part courses on top and fallen bricks at the foot.
+- A drying field larger than the kiln, in plots of long rows at different stages of drying.
+- Water drums, clay pots, moulds, sand and sacks beside the moulders.
+- A village, a road with a power line, trees along the edge of the yard, and smaller fields with scrub on the bunds.
+
+### Changed
+- Fired bricks in lighter shades of salmon and orange, and ground covered with brick dust where they are handled.
+- Chimney with bleached and lime-washed masonry below the soot.
+- Thicker, cooler haze.
+- Bare ground with smooth trodden patches between loose soil.
+
+### Known faults
+- The distance from photographs rose slightly, although the yard is closer to real ones. The measure compares texture and colour, and cannot tell what a scene contains.
+- The moulding and plan views remain furthest from photographs.
+- The number and position of stacks are illustrative. They are not taken from a surveyed kiln.
+- Flue gas of the induced-draught kiln is still too hot, about 170 °C against a published 100 to 110 °C.
+
 ## 0.3.0 (2026-12-23)
 
 Realism, guided for the first time by measurements.

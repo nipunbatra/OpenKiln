@@ -96,18 +96,18 @@ export const clay = () => toTexture(mottled(512, [120, 100, 78], [152, 130, 102]
 export const concrete = () => toTexture(mottled(256, [150, 146, 138], [178, 174, 166], 14, 41));
 
 /** Satellite-like ground: field parcels, tracks and a bare, reddish kiln yard. */
-export function landscape(size: number, extent: number, yard: { x: number; z: number }): THREE.CanvasTexture {
+export function landscape(size: number, extent: number, yard: { x: number; z: number; c: number }): THREE.CanvasTexture {
   const [c, g] = canvas(size, size), r = rng(77), k = size / extent;
   const px = (v: number) => (v + extent / 2) * k;
   g.fillStyle = '#93895c'; g.fillRect(0, 0, size, size);
-  const crops: RGB[] = [[96, 118, 58], [116, 134, 66], [138, 142, 78], [160, 146, 92], [88, 108, 56], [148, 130, 88], [126, 142, 70], [170, 158, 88], [104, 122, 66]];
+  const crops: RGB[] = [[92, 108, 60], [110, 122, 68], [134, 134, 82], [158, 142, 102], [86, 100, 58], [150, 131, 98], [118, 130, 74], [166, 150, 104], [98, 112, 66], [142, 122, 94], [128, 118, 84]];
   // Strip parcels, typical of the Indo-Gangetic plain
   let z = -extent / 2;
   while (z < extent / 2) {
-    const d = 34 + r() * 42;
+    const d = 18 + r() * 30;
     let x = -extent / 2 - r() * 30;
     while (x < extent / 2) {
-      const w = 22 + r() * 60, col = crops[Math.floor(r() * crops.length)], j = 0.9 + r() * 0.2;
+      const w = 13 + r() * 36, col = crops[Math.floor(r() * crops.length)], j = 0.9 + r() * 0.2;
       g.fillStyle = `rgb(${col.map((v) => Math.round(v * j)).join(',')})`;
       g.fillRect(px(x) + 1, px(z) + 1, w * k - 2, d * k - 2);
       g.strokeStyle = 'rgba(40,50,20,0.13)'; g.lineWidth = 1;
@@ -116,12 +116,16 @@ export function landscape(size: number, extent: number, yard: { x: number; z: nu
       if (along) for (let q = z + 1; q < z + d; q += step) { g.moveTo(px(x), px(q)); g.lineTo(px(x + w), px(q)); }
       else for (let q = x + 1; q < x + w; q += step) { g.moveTo(px(q), px(z)); g.lineTo(px(q), px(z + d)); }
       g.stroke();
+      if (r() < 0.45) { // bund with scrub
+        g.fillStyle = `rgba(70,78,40,${0.35 + r() * 0.3})`;
+        for (let q = 0; q < w; q += 0.8 + r() * 2.4) { g.beginPath(); g.arc(px(x + q), px(z + d + 0.7 * r()), (0.4 + r() * 0.8) * k, 0, 6.3); g.fill(); }
+      }
       x += w + 1.2;
     }
     z += d + 1.4;
   }
   // Bare yard with an irregular edge
-  const cx = px(0), cz = px(0);
+  const cx = px(0), cz = px(yard.c);
   const blob = (rx: number, rz: number, fill: string, wob: number, seed: number) => {
     const q = rng(seed), ph = Array.from({ length: 5 }, () => q() * 6.28);
     g.fillStyle = fill; g.beginPath();
@@ -145,10 +149,10 @@ export function landscape(size: number, extent: number, yard: { x: number; z: nu
     g.strokeStyle = col; g.lineWidth = w * k; g.lineJoin = 'round'; g.lineCap = 'round';
     g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](px(x), px(y))); g.stroke();
   };
-  const roadZ = yard.z + 22;
+  const roadZ = yard.z + yard.c + 22;
   track([[-extent / 2, roadZ + 14], [-120, roadZ + 6], [0, roadZ], [140, roadZ - 5], [extent / 2, roadZ + 9]], 8, '#a2916f');
   track([[-extent / 2, roadZ + 14], [-120, roadZ + 6], [0, roadZ], [140, roadZ - 5], [extent / 2, roadZ + 9]], 5.4, '#b9a886');
-  track([[14, roadZ], [16, yard.z * 0.75], [6, yard.z * 0.6]], 6, '#bfae94');
+  track([[14, roadZ], [16, roadZ - 24]], 6, '#bfae94');
   const img = g.getImageData(0, 0, size, size), n = fbm(1024, 10, 6, 123), m = size / 1024;
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const i = (y * size + x) * 4;

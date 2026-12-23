@@ -862,6 +862,202 @@
     "site": 59.8,
     "plan": 48.4
    }
+  },
+  {
+   "version": "0.4.0",
+   "source": "535cacd6f5e1b17b",
+   "image": {
+    "distance": 1.59,
+    "slope": 1.04,
+    "flat": 0.34,
+    "contrast": 40.63,
+    "colour": 36.22,
+    "range": 147.0
+   },
+   "views": {
+    "site": {
+     "distance": 1.36,
+     "slope": 1.1,
+     "flat": 17.33,
+     "contrast": 37.56,
+     "colour": 42.69,
+     "range": 143.0,
+     "triangles": 2499614,
+     "calls": 261
+    },
+    "eye": {
+     "distance": 1.3,
+     "slope": 1.27,
+     "flat": 34.83,
+     "contrast": 43.7,
+     "colour": 49.4,
+     "range": 166.0,
+     "triangles": 2443678,
+     "calls": 187
+    },
+    "firing": {
+     "distance": 1.66,
+     "slope": 1.03,
+     "flat": 0.0,
+     "contrast": 28.92,
+     "colour": 27.49,
+     "range": 125.0,
+     "triangles": 2920784,
+     "calls": 114
+    },
+    "loading": {
+     "distance": 1.62,
+     "slope": 0.81,
+     "flat": 0.67,
+     "contrast": 47.79,
+     "colour": 27.15,
+     "range": 149.0,
+     "triangles": 2834696,
+     "calls": 98
+    },
+    "unloading": {
+     "distance": 1.22,
+     "slope": 0.81,
+     "flat": 1.67,
+     "contrast": 44.05,
+     "colour": 34.91,
+     "range": 145.0,
+     "triangles": 2831730,
+     "calls": 69
+    },
+    "moulding": {
+     "distance": 1.99,
+     "slope": 0.78,
+     "flat": 0.0,
+     "contrast": 48.43,
+     "colour": 29.38,
+     "range": 150.0,
+     "triangles": 2848834,
+     "calls": 61
+    },
+    "cutaway": {
+     "distance": 1.56,
+     "slope": 1.04,
+     "flat": 0.0,
+     "contrast": 34.19,
+     "colour": 38.6,
+     "range": 158.0,
+     "triangles": 2928104,
+     "calls": 160
+    },
+    "plan": {
+     "distance": 2.01,
+     "slope": 1.34,
+     "flat": 0.0,
+     "contrast": 33.38,
+     "colour": 37.53,
+     "range": 124.0,
+     "triangles": 2016992,
+     "calls": 251
+    }
+   },
+   "geometry": {
+    "triangles": 2662767,
+    "instances": 122706,
+    "meshes": 358,
+    "texels": 17203200,
+    "textures": 13,
+    "drawn": 2499614,
+    "calls": 261
+   },
+   "download": 3.48,
+   "tests": {
+    "passed": 48,
+    "of": 48
+   },
+   "model": {
+    "met": 8,
+    "of": 9,
+    "energyError": 11.6,
+    "checks": [
+     {
+      "name": "FCBTK, energy use",
+      "value": 1.33,
+      "range": [
+       1.1,
+       1.46
+      ],
+      "ok": true
+     },
+     {
+      "name": "FCBTK, flue gas temperature",
+      "value": 101,
+      "range": [
+       52,
+       128
+      ],
+      "ok": true
+     },
+     {
+      "name": "FCBTK, Class I share",
+      "value": 0.573,
+      "range": [
+       0.5,
+       0.6
+      ],
+      "ok": true
+     },
+     {
+      "name": "Natural zigzag, energy use",
+      "value": 1.13,
+      "range": [
+       1.02,
+       1.21
+      ],
+      "ok": true
+     },
+     {
+      "name": "Natural zigzag, flue gas temperature",
+      "value": 107,
+      "range": [
+       65,
+       163
+      ],
+      "ok": true
+     },
+     {
+      "name": "Natural zigzag, Class I share",
+      "value": 0.828,
+      "range": [
+       0.8,
+       0.9
+      ],
+      "ok": true
+     },
+     {
+      "name": "Induced zigzag, energy use",
+      "value": 1.15,
+      "range": [
+       0.95,
+       1.2
+      ],
+      "ok": true
+     },
+     {
+      "name": "Induced zigzag, flue gas temperature",
+      "value": 171,
+      "range": [
+       100,
+       110
+      ],
+      "ok": false
+     },
+     {
+      "name": "Induced zigzag, Class I share",
+      "value": 0.875,
+      "range": [
+       0.8,
+       0.9
+      ],
+      "ok": true
+     }
+    ]
+   }
   }
  ]
 }

@@ -65,7 +65,7 @@ export class KilnModel {
     this.extent = { x: L.halfX + WALL + WALK + SLOPE, z: L.halfZ + WALL + WALK + SLOPE };
     const wallMat = kilnMaterial(u, 'solid', { ...surface('masonry') }, '#6f4533');
     const thermal = kilnMaterial(u, 'sweep', { ...surface('masonry') }, '#6f4533');
-    const earth = kilnMaterial(u, 'solid', { ...surface('bank', 1.0) }, '#6e5843');
+    const earth = kilnMaterial(u, 'solid', { ...surface('bank', 1.0) }, '#6e5843', true);
     const brickUv: [number, number] = [TILE.masonry, TILE.masonry], bankUv: [number, number] = [TILE.bank, TILE.bank];
 
     // Wicket gates, three on each long side
@@ -84,7 +84,7 @@ export class KilnModel {
     };
 
     // Trampled floor of ash, brick dust and soil
-    const floor = kilnMaterial(u, 'sweep', { ...surface('soil', 1.2), color: '#e2b79f' }, '#6e5843');
+    const floor = kilnMaterial(u, 'sweep', { ...surface('soil', 1.2), color: '#e2b79f' }, '#6e5843', true);
     add(sweep(L, [1, 0.75, 0.5, 0.25, 0].map((r) => ({ r, y: 0.02 })), [TILE.soil, TILE.soil], undefined, (x, z) => 0.02 + rough(x * 0.7, z * 0.7) * 0.035), floor, 'trench', false);
     add(sweep(L, [{ r: 0, y: 0 }, { r: 0, y: H }], brickUv), thermal, 'island');
     // Outer wall and earth bank form one closed ring with openings at the gates
@@ -108,7 +108,7 @@ export class KilnModel {
       const [x, z] = L.point(i / N * L.L, 0);
       shape[i ? 'lineTo' : 'moveTo'](x, -z);
     }
-    this.islandMat = kilnMaterial(u, 'solid', { ...surface('soil', 1.3) }, '#6e5843');
+    this.islandMat = kilnMaterial(u, 'solid', { ...surface('soil', 1.3) }, '#6e5843', true);
     const topGeo = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, H - 0.02, 0);
     const uv = topGeo.attributes.uv, pos = topGeo.attributes.position;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / TILE.soil, pos.getZ(i) / TILE.soil);
@@ -285,7 +285,9 @@ export class KilnModel {
     for (let i = 0; i < cp.count; i++) {
       const f = cp.getY(i) / (h - y0) + 0.5, a = Math.atan2(cp.getZ(i), cp.getX(i));
       const v = 1 - 0.72 * Math.min(1, Math.max(0, (f - 0.72 + 0.10 * rough(a * 1.6 + 9, f * 7)) / 0.28)) ** 1.6;
-      soot.set([v, v * 0.985, v * 0.97], i * 3);
+      // Lime wash and weather bleach the shaft below the soot
+      const pale = Math.max(0, Math.min(1, 0.55 + 0.9 * rough(a * 1.3 + 3, f * 9))) * Math.min(1, f * 6) * (1 - Math.min(1, Math.max(0, (f - 0.6) / 0.25)));
+      soot.set([v * (1 + 0.10 * pale), v * 0.985 * (1 + 0.62 * pale), v * 0.97 * (1 + 1.05 * pale)], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(soot, 3));
     const body = new THREE.Mesh(round ? geo : geo.toNonIndexed(), kilnMaterial(this.u, 'solid', { ...skin, vertexColors: true, roughness: 0.95, flatShading: !round }, '#6f4533'));

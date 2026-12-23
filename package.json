@@ -1,6 +1,6 @@
 {
   "name": "openkiln",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Interactive 3D model and reduced-order simulator of South Asian brick kilns",
   "type": "module",
   "license": "MIT",

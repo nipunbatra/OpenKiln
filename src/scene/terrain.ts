@@ -5,7 +5,8 @@ import type { Layout } from '../sim/layout';
 import { TILE, noise2, rough, texture } from './assets';
 import { landscape, noiseTexture, rng } from './textures';
 
-export interface Yard { x: number; z: number }
+/** Half extents, and the offset of the centre towards the drying field. */
+export interface Yard { x: number; z: number; c: number }
 
 const NOISE = /* glsl */`
 uniform sampler2D uNoise;
@@ -28,25 +29,28 @@ export function fields(size: number, yard: Yard): THREE.Mesh {
   return m;
 }
 
-export interface Marks { kiln: Layout; extent: Yard; gates: [number, number][]; stock: THREE.Vector3; coal: THREE.Vector3; clay: THREE.Vector3; drying: THREE.Vector3; moulding: THREE.Vector3 }
+export interface Marks { kiln: Layout; extent: { x: number; z: number }; paint?: (g: CanvasRenderingContext2D, X: (v: number) => number, Z: (v: number) => number, u: number, uz: number, blot: (x: number, z: number, rad: number, col: string, a: number) => void) => void; gates: [number, number][]; stock: THREE.Vector3; coal: THREE.Vector3; clay: THREE.Vector3; drying: THREE.Vector3; moulding: THREE.Vector3 }
 
 /** Bare working ground. A painted sheet records wear, dust, tracks and damp. */
 export function workingGround(yard: Yard, k: Marks): THREE.Mesh {
   const S = 2048, c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d')!, r = rng(19), X = (v: number) => (v / (2 * yard.x) + 0.5) * S, Z = (v: number) => (v / (2 * yard.z) + 0.5) * S, u = S / (2 * yard.x);
-  g.fillStyle = '#b4b0aa'; g.fillRect(0, 0, S, S);
-  const blot = (x: number, z: number, rad: number, col: string, a: number) => {
-    const q = g.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), rad * u);
-    q.addColorStop(0, col); q.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); g.globalAlpha = a; g.fillStyle = q;
-    g.fillRect(X(x) - rad * u, Z(z) - rad * u * 1.4, 2 * rad * u, 2.8 * rad * u); g.globalAlpha = 1;
+  const g = c.getContext('2d')!, r = rng(19), X = (v: number) => (v / (2 * yard.x) + 0.5) * S, Z = (v: number) => ((v - yard.c) / (2 * yard.z) + 0.5) * S, u = S / (2 * yard.x), uz = S / (2 * yard.z), edge = yard.z + yard.c;
+  g.fillStyle = '#b0b1b0'; g.fillRect(0, 0, S, S);
+  const discs = new Map<string, HTMLCanvasElement>();
+  const disc = (col: string) => { // soft spot, drawn once for each colour
+    const hit = discs.get(col); if (hit) return hit;
+    const d = document.createElement('canvas'); d.width = d.height = 128; const h = d.getContext('2d')!, q = h.createRadialGradient(64, 64, 0, 64, 64, 64);
+    q.addColorStop(0, col); q.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); h.fillStyle = q; h.fillRect(0, 0, 128, 128); discs.set(col, d); return d;
   };
-  for (let i = 0; i < 260; i++) blot((r() - 0.5) * 2 * yard.x, (r() - 0.5) * 2 * yard.z, 2 + r() * 9, r() < 0.5 ? 'rgba(112,100,88,1)' : 'rgba(214,206,194,1)', 0.22);
+  const blot = (x: number, z: number, rad: number, col: string, a: number) => { g.globalAlpha = a; g.drawImage(disc(col), X(x) - rad * u, Z(z) - rad * uz, 2 * rad * u, 2 * rad * uz); g.globalAlpha = 1; };
+  for (let i = 0; i < 260; i++) blot((r() - 0.5) * 2 * yard.x, yard.c + (r() - 0.5) * 2 * yard.z, 2 + r() * 9, r() < 0.5 ? 'rgba(112,100,88,1)' : 'rgba(214,206,194,1)', 0.22);
   // Red dust where fired bricks are handled, black round the coal, damp near the pit
-  for (let i = 0; i < 70; i++) blot(k.stock.x + (r() - 0.5) * 44, k.stock.z + (r() - 0.5) * 17, 2 + r() * 6, 'rgba(176,104,78,1)', 0.20);
-  for (const [x, z] of k.gates) for (let i = 0; i < 9; i++) blot(x + (r() - 0.5) * 8, z + Math.sign(z) * (3 + r() * 9), 1.5 + r() * 4, 'rgba(172,112,86,1)', 0.22);
+  for (let i = 0; i < 70; i++) blot(k.stock.x + (r() - 0.5) * 44, k.stock.z + (r() - 0.5) * 17, 2 + r() * 6, 'rgba(190,136,114,1)', 0.20);
+  for (const [x, z] of k.gates) for (let i = 0; i < 9; i++) blot(x + (r() - 0.5) * 8, z + Math.sign(z) * (3 + r() * 9), 1.5 + r() * 4, 'rgba(188,136,114,1)', 0.20);
   for (let i = 0; i < 40; i++) blot(k.coal.x + (r() - 0.5) * 15, k.coal.z + (r() - 0.5) * 9, 1 + r() * 4, 'rgba(48,45,44,1)', 0.15);
   for (let i = 0; i < 40; i++) blot(k.clay.x + (r() - 0.5) * 24, k.clay.z + (r() - 0.5) * 18, 2 + r() * 5, 'rgba(92,76,58,1)', 0.25);
   for (let i = 0; i < 30; i++) blot(k.moulding.x + (r() - 0.5) * 20, k.moulding.z + (r() - 0.5) * 16, 2 + r() * 5, 'rgba(206,194,176,1)', 0.25);
+  for (let i = 0; i < 34; i++) blot(k.moulding.x - 8 + (r() - 0.5) * 7, k.moulding.z + (r() - 0.5) * 14, 0.8 + r() * 2.2, 'rgba(98,82,66,1)', 0.28);
   // Wheel ruts in pairs, with many passes
   const rut = (pts: [number, number][], passes: number, wide: number) => {
     for (let n = 0; n < passes; n++) for (const side of [-0.85, 0.85]) {
@@ -62,9 +66,10 @@ export function workingGround(yard: Yard, k: Marks): THREE.Mesh {
   const { x: ex, z: ez } = k.extent;
   const ring: [number, number][] = [[-ex + 8, ez + 5], [ex - 6, ez + 5], [ex + 5, ez - 2], [ex + 5, -ez + 2], [ex - 6, -ez - 5], [-ex + 8, -ez - 5], [-ex - 5, -ez + 3], [-ex - 5, ez - 3], [-ex + 8, ez + 5]];
   rut(ring, 16, 2.6);
-  rut([[16, yard.z], [15, ez + 16], [6, ez + 7], [-14, ez + 5]], 18, 2.2);
-  rut([[k.stock.x + 24, k.stock.z + 6], [15, ez + 15], [16, yard.z]], 10, 1.4);
+  rut([[16, edge], [15, ez + 16], [6, ez + 7], [-14, ez + 5]], 18, 2.2);
+  rut([[k.stock.x + 24, k.stock.z + 6], [15, ez + 15], [16, edge]], 10, 1.4);
   for (const [x, z] of k.gates) rut([[x + 9, Math.sign(z) * (ez + 6)], [x + 2, Math.sign(z) * (ez + 3)], [x, z]], 6, 0.7);
+  k.paint?.(g, X, Z, u, uz, blot);
   // Soft contact darkening at the foot of the bank
   g.save(); g.filter = `blur(${0.9 * u}px)`; g.strokeStyle = 'rgba(48,38,28,0.62)'; g.lineWidth = 2.2 * u; g.beginPath();
   for (let i = 0; i <= 240; i++) {
@@ -75,26 +80,30 @@ export function workingGround(yard: Yard, k: Marks): THREE.Mesh {
   const sheet = new THREE.CanvasTexture(c); sheet.colorSpace = THREE.SRGBColorSpace; sheet.anisotropy = 8;
 
   const mat = new THREE.MeshStandardMaterial({ map: sheet, roughness: 1, transparent: true, depthWrite: false });
-  const U = { uSoil: { value: texture('soil') }, uSoilN: { value: texture('soilN') }, uYard: { value: new THREE.Vector2(yard.x, yard.z) } };
+  const U = { uSoil: { value: texture('soil') }, uSoilN: { value: texture('soilN') }, uYard: { value: new THREE.Vector3(yard.x, yard.z, yard.c) } };
   mat.onBeforeCompile = (sh) => {
     withNoise(sh);
     Object.assign(sh.uniforms, U);
     sh.vertexShader = 'varying vec3 vP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = 'varying vec3 vP; uniform sampler2D uSoil, uSoilN; uniform vec2 uYard;\n' + NOISE + sh.fragmentShader
+    sh.fragmentShader = 'varying vec3 vP; uniform sampler2D uSoil, uSoilN; uniform vec3 uYard;\n' + NOISE + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 p1 = vP.xz / ${TILE.soil.toFixed(2)}, p2 = mat2(0.80, -0.60, 0.60, 0.80) * vP.xz / 11.3;
         float mixS = smoothstep(0.35, 0.65, gf(vP.xz * 0.19));
+        // Trodden and swept ground is smooth; loose soil keeps its grain
+        float firm = smoothstep(0.40, 0.62, gf(vP.xz * 0.13 + 9.0) * 0.72 + gf(vP.xz * 0.9) * 0.28);
         vec3 dirt = mix(texture2D(uSoil, p1).rgb, texture2D(uSoil, p2).rgb, 0.30 + 0.35 * mixS);
+        dirt = mix(dirt, texture2D(uSoil, p1, 5.0).rgb, 0.50 * firm);
+        dirt = mix(dirt, dirt * vec3(1.10, 1.09, 1.07), firm);
         diffuseColor.rgb = dirt * diffuseColor.rgb * 2.45 * (0.82 + 0.36 * gf(vP.xz * 0.07 + 5.0));
-        vec2 e = abs(vP.xz) / uYard;
+        vec2 e = abs(vP.xz - vec2(0.0, uYard.z)) / uYard.xy;
         float edge = pow(pow(e.x, 5.0) + pow(e.y, 5.0), 0.2) + (gf(vP.xz * 0.16) - 0.5) * 0.20 + (gf(vP.xz * 1.3) - 0.5) * 0.06;
         diffuseColor.a = 1.0 - smoothstep(0.83, 0.93, edge);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        vec2 nm = (texture2D(uSoilN, p1).xy - 0.5) * 1.6 + (texture2D(uSoilN, p2).xy - 0.5) * 1.1;
+        vec2 nm = ((texture2D(uSoilN, p1).xy - 0.5) * 1.6 + (texture2D(uSoilN, p2).xy - 0.5) * 1.1) * (1.0 - 0.55 * firm);
         normal = normalize((viewMatrix * vec4(normalize(vec3(nm.x, 1.0, -nm.y)), 0.0)).xyz);`);
   };
   const m = new THREE.Mesh(new THREE.PlaneGeometry(yard.x * 2, yard.z * 2).rotateX(-Math.PI / 2), mat);
-  m.receiveShadow = true; m.position.y = 0; m.userData.part = 'yard';
+  m.receiveShadow = true; m.position.set(0, 0, yard.c); m.userData.part = 'yard';
   return m;
 }
 
@@ -146,14 +155,19 @@ function treeShape(seed: number, tall: number, spread: number, leaves = 170, siz
   return { wood: mergeGeometries(wood), crown: mergeGeometries(cards) };
 }
 
-export function trees(yard: Yard): THREE.Group {
+export function trees(yard: Yard, inside: [number, number, number][] = []): THREE.Group {
   const r = rng(5), spots: [number, number, number][] = [], out = new THREE.Group();
   while (spots.length < 300) {
     const x = (r() - 0.5) * 610, z = (r() - 0.5) * 610, grove = r() < 0.45;
     const px = grove ? Math.round(x / 86) * 86 + (r() - 0.5) * 30 : x, pz = grove ? Math.round(z / 94) * 94 + (r() - 0.5) * 24 : Math.round(z / 58) * 58 + (r() - 0.5) * 4;
-    if (Math.abs(px) < yard.x + 6 && Math.abs(pz) < yard.z + 32) continue;
+    if (Math.abs(px) < yard.x + 4 && pz > yard.c - yard.z - 3 && pz < yard.c + yard.z + 32) continue;
     spots.push([px, pz, 0.7 + r() * 0.75]);
   }
+  for (let i = 0; i < 70; i++) { // dense growth along both sides and the back of the yard
+    const t = r(), side = r(), d = 3 + r() * 13;
+    spots.push(side < 0.38 ? [-(yard.x + d), yard.c + (t - 0.5) * 2 * yard.z, 0.7 + r() * 0.8] : side < 0.7 ? [yard.x + d, yard.c + (t - 0.5) * 2 * yard.z, 0.7 + r() * 0.8] : [(t - 0.5) * 2 * yard.x, yard.c - yard.z - d, 0.7 + r() * 0.8]);
+  }
+  spots.push(...inside);
   const bark = new THREE.MeshStandardMaterial({ color: '#6b5844', roughness: 1 }), leaf = cardMaterial(texture('leaves'), '#ffffff', 0.40, 0.10);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
   const plain = spots.length, rows: [number, number, number][] = [], far: [number, number, number][] = [];
@@ -166,7 +180,7 @@ export function trees(yard: Yard): THREE.Group {
     const mine = v === 3 ? rows : v === 4 ? far : spots.filter((_, i) => i < plain && i % 3 === v), w = new THREE.InstancedMesh(shape.wood, bark, mine.length), c = new THREE.InstancedMesh(shape.crown, leaf, mine.length);
     mine.forEach(([x, z, k], i) => {
       M.compose(new THREE.Vector3(x, 0, z), Q.setFromAxisAngle(up, r() * 6.28), new THREE.Vector3(k, k * (0.9 + r() * 0.25), k));
-      w.setMatrixAt(i, M); c.setMatrixAt(i, M); c.setColorAt(i, col.setHSL(0.17 + r() * 0.07, 0.10 + r() * 0.18, 0.74 + r() * 0.2));
+      w.setMatrixAt(i, M); c.setMatrixAt(i, M); c.setColorAt(i, col.setHSL(0.13 + r() * 0.10, 0.12 + r() * 0.22, 0.60 + r() * 0.30));
     });
     w.castShadow = c.castShadow = v < 3; c.receiveShadow = v < 4; // the rest stand beyond the shadow map
     out.add(w, c);
@@ -175,13 +189,13 @@ export function trees(yard: Yard): THREE.Group {
 }
 
 /** Tufts along the yard edge, the foot of the bank and the field borders. */
-export function grass(yard: Yard, extent: Yard, busy: (x: number, z: number) => boolean): THREE.InstancedMesh {
+export function grass(yard: Yard, extent: { x: number; z: number }, busy: (x: number, z: number) => boolean): THREE.InstancedMesh {
   const r = rng(71), up = new THREE.Vector3(0, 1, 0), geo = mergeGeometries([0, 1, 2].map((i) => card(1, 0.5,
     new THREE.Matrix4().makeRotationY(i * Math.PI / 3).multiply(new THREE.Matrix4().makeTranslation(0, 0.24, 0)), () => up.clone(), (p) => 0.8 + p.y)));
   const at: [number, number, number][] = [];
   for (let n = 0; n < 90000 && at.length < 7500; n++) {
-    const x = (r() - 0.5) * 2 * (yard.x + 34), z = (r() - 0.5) * 2 * (yard.z + 34);
-    const e = ((Math.abs(x) / yard.x) ** 5 + (Math.abs(z) / yard.z) ** 5) ** 0.2, patch = noise2(x * 0.17, z * 0.17) * 0.5 + 0.5;
+    const x = (r() - 0.5) * 2 * (yard.x + 34), z = yard.c + (r() - 0.5) * 2 * (yard.z + 34);
+    const e = ((Math.abs(x) / yard.x) ** 5 + (Math.abs(z - yard.c) / yard.z) ** 5) ** 0.2, patch = noise2(x * 0.17, z * 0.17) * 0.5 + 0.5;
     const outer = Math.max(0, (e - 0.80) * 5) * patch, foot = Math.abs(x) < extent.x + 1.6 && Math.abs(z) < extent.z + 1.6 && (Math.abs(x) > extent.x - 0.6 || Math.abs(z) > extent.z - 0.6) ? 0.25 * patch : 0;
     if (r() > outer + foot || busy(x, z)) continue;
     at.push([x, z, 0.32 + r() ** 2 * 0.75]);

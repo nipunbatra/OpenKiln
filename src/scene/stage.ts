@@ -255,7 +255,7 @@ export class Stage {
       r.setViewport(0, y, w, vh); r.setScissor(0, y, w, vh); r.setScissorTest(true);
       if ((this.frameNo + i * 3) % (this.quality > 1 ? 6 : 14) === 1 || this.frameNo < 4) r.shadowMap.needsUpdate = true;
       const fog = wd.scene.fog as THREE.Fog;
-      fog.near = this.view === 'plan' ? 2000 : 170; fog.far = this.view === 'plan' ? 4000 : 520;
+      fog.near = this.view === 'plan' ? 2000 : 70; fog.far = this.view === 'plan' ? 4000 : 540;
       r.render(wd.scene, cam);
     });
     this.adapt(dt);

@@ -7,16 +7,17 @@ import type { KilnModel } from './kilnModel';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { noise2, surface } from './assets';
 import { fields, grass, heap, looseBrick, mergeStatic, rubble, shadowBox, trees, workingGround } from './terrain';
+import { FIRED, dryingField, green, mouldingTools, paintContact, planRows, planStacks, powerLine, saleStacks, village, type Block, type Free } from './yard';
 import { Worker, type Dress, type Load } from './people';
 import { rng } from './textures';
 import { boxUv } from './kilnModel';
 
-export const HAZE = new THREE.Color('#dcd9d0');
+export const HAZE = new THREE.Color('#d2d4d2');
 
 export function sky(): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 18), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { haze: { value: HAZE }, high: { value: new THREE.Color('#6f98c0') }, sun: { value: new THREE.Vector3(0.55, 0.42, 0.5).normalize() } },
+    uniforms: { haze: { value: HAZE }, high: { value: new THREE.Color('#7f9fbd') }, sun: { value: new THREE.Vector3(0.55, 0.42, 0.5).normalize() } },
     vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `uniform vec3 haze, high, sun; varying vec3 d;
       float sh(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -56,14 +57,27 @@ export class Site {
       drying: new THREE.Vector3(-E.x * 0.28, 0, back - 17), moulding: new THREE.Vector3(E.x * 0.55, 0, back - 14),
       clay: new THREE.Vector3(E.x + 20, 0, back - 8), stock: new THREE.Vector3(-E.x * 0.4, 0, front + 7),
     };
-    const yard = { x: E.x + 38, z: E.z + 42 };
+    const yard = { x: E.x + 44, z: E.z + 58, c: -14 };
     const coal = new THREE.Vector3(E.x * 0.74, 0, front + 5), gates = model.gates.map((q) => model.layout.point(q, 1));
+    const S = this.spots, { stacks, rows } = this.planYard(E, coal);
     this.group.add(fields(640, yard), workingGround(yard, {
-      kiln: model.layout, extent: E, gates, stock: this.spots.stock, coal, clay: this.spots.clay, drying: this.spots.drying, moulding: this.spots.moulding,
+      kiln: model.layout, extent: E, gates, stock: S.stock, coal, clay: S.clay, drying: S.drying, moulding: S.moulding,
+      paint: (g, X, Z, u, uz, blot) => {
+        const q = rng(31);
+        // Brick dust where fired bricks are stacked and loaded; pale, swept ground between the drying rows
+        for (const b of stacks) for (let i = 0; i < 2; i++) blot(b.x + (q() - 0.5) * 7, b.z + (q() - 0.5) * 7, 2.5 + q() * 4, 'rgba(196,142,120,1)', 0.20);
+        for (let i = 0; i < 260; i++) blot((q() - 0.5) * 2 * (E.x + 16), front + q() * 34 - 6, 2 + q() * 7, 'rgba(194,146,126,1)', 0.14);
+        for (const b of rows) blot(b.x + (q() - 0.5) * 16, b.z + (q() - 0.5) * 3, 3 + q() * 4, 'rgba(224,212,190,1)', 0.13);
+        paintContact(g, X, Z, u, uz, stacks, 0.62); paintContact(g, X, Z, u, uz, rows, 0.5);
+      },
     }));
+    this.group.add(saleStacks(stacks), dryingField(rows));
+    const road = yard.z + yard.c + 28;
+    this.group.add(powerLine((x) => road + 4 * Math.sin(x * 0.012), -270, 270), village((x, z) => Math.abs(x) > yard.x + 26 || z < yard.c - yard.z - 30 || z > road + 18));
     const near = (p: THREE.Vector3, rx: number, rz: number) => (x: number, z: number) => Math.abs(x - p.x) < rx && Math.abs(z - p.z) < rz;
     const busy = [near(this.spots.stock, 32, 13), near(this.spots.drying, 20, 17), near(this.spots.moulding, 12, 10), near(this.spots.clay, 13, 10), near(coal, 8, 7)];
-    this.group.add(trees(yard), grass(yard, E, (x, z) => busy.some((f) => f(x, z)) || gates.some(([gx, gz]) => Math.hypot(x - gx, z - gz) < 7)));
+    const lone: [number, number, number][] = [[-(E.x + 13), 6, 1.0], [-(E.x + 24), front + 14, 1.25], [E.x + 32, front + 20, 1.1], [-(E.x + 9), front + 33, 0.85]];
+    this.group.add(trees(yard, lone), grass(yard, E, (x, z) => busy.some((f) => f(x, z)) || gates.some(([gx, gz]) => Math.hypot(x - gx, z - gz) < 7)));
     this.group.add(rubble([
       ...gates.map(([x, z]) => ({ x, z: z + Math.sign(z) * 6, spread: 4, n: 70 })),
       { x: this.spots.stock.x, z: this.spots.stock.z + 3, spread: 15, n: 420 }, { x: this.spots.drying.x, z: this.spots.drying.z, spread: 14, n: 120 },
@@ -95,6 +109,8 @@ export class Site {
       o.position.set(m.x - 8.6, 0, m.z - 5 + i * 3.6); o.userData.part = 'moulding'; this.group.add(o);
     }
 
+    const sand = new THREE.MeshStandardMaterial({ ...surface('soil', 0.6), color: '#e6d8bd', roughness: 1 });
+    this.group.add(mergeStatic(mouldingTools(m.x, m.z, (a, b, c) => heap(a, b, c, sand, 0.05))));
     const tops = ['#aab6bc', '#7d4a40', '#4f6a84', '#b9a469', '#66775a', '#cfc8b8', '#6e5672', '#93624a'], lowers = ['#4b4f57', '#6b5c4a', '#36414f', '#5a4a44', '#59687a'], wraps = ['#b98a4e', '#a14c3c', '#c9bfa6', '#5b7a78', '#b86b4f'];
     const any = (a: string[]) => a[Math.floor(r() * a.length)];
     const crew = (dress: Dress[], kind: 'load' | 'unload' | 'fire' | 'mould' | 'clay', carry: Load) => dress.forEach((d, i) => {
@@ -103,6 +119,27 @@ export class Site {
     });
     crew([0, 2, 1, 2], 'load', 'raw'); crew([1, 0, 0, 1], 'unload', 'fired'); crew([0, 1], 'fire', 'spoon'); crew([0, 0, 0], 'mould', 'none'); crew([1, 0], 'clay', 'spade');
     for (let i = 0; i < 4; i++) this.addCart(i % 2 === 0, i);
+  }
+
+  /** Places for the many stacks and rows that are drawn as whole blocks. */
+  private planYard(E: { x: number; z: number }, coal: THREE.Vector3): { stacks: Block[]; rows: Block[] } {
+    const S = this.spots, front = E.z + 9, in_ = (x: number, z: number, p: THREE.Vector3, rx: number, rz: number, m: number) => Math.abs(x - p.x) < rx + m && Math.abs(z - p.z) < rz + m;
+    const track: [number, number][] = [[16, E.z + 60], [15, E.z + 16], [6, E.z + 7]], at = new THREE.Vector3(S.stock.x + 24, 0, E.z + 18);
+    const lane = (x: number, z: number, m: number) => track.slice(1).some(([bx, bz], i) => {
+      const [ax, az] = track[i], t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
+      return Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)) < 2.6 + m;
+    });
+    const free: Free = (x, z, m) => !(Math.abs(x) < E.x + 7.5 + m && Math.abs(z) < E.z + 6.5 + m)
+      && !lane(x, z, m) && !in_(x, z, at, 6.5, 3.2, m) && !in_(x, z, coal, 7, 6.5, m) && !(x > E.x + 7 - m && x < E.x + 29 + m && z > front - 6 - m && z < front + 12 + m)
+      && !in_(x, z, new THREE.Vector3(S.stock.x, 0, S.stock.z + 3.9), 16.2, 5.2, m) && !(x > -E.x * 0.1 - 2.6 - m && x < -E.x * 0.1 + 2.6 + m && z > 0)
+      && !in_(x, z, S.moulding, 11.5, 8.5, m) && !in_(x, z, S.clay, 19, 11.5, m) && !in_(x, z, S.drying, 16.5, 14.6, m);
+    return {
+      stacks: [
+        ...planStacks({ x0: -(E.x + 34), x1: E.x + 33, z0: front, z1: E.z + 38 }, free, 17),
+        ...planStacks({ x0: -(E.x + 34), x1: -(E.x + 8), z0: -E.z * 0.55, z1: front - 1.5 }, free, 23),
+      ],
+      rows: planRows({ x0: -(E.x + 34), x1: E.x + 33, z0: -(E.z + 66), z1: -(E.z + 8) }, free, 29),
+    };
   }
 
   /** Open lattice stacks in which green bricks air-dry. */
@@ -122,7 +159,7 @@ export class Site {
     const M = new THREE.Matrix4(), col = new THREE.Color();
     items.forEach(([x, y, z, a, s], i) => {
       mesh.setMatrixAt(i, M.makeRotationY(a + (s - 0.5) * 0.16).setPosition(x + (s - 0.5) * 0.012, y, z + noise2(x * 0.6, z * 3) * 0.05));
-      mesh.setColorAt(i, col.set('#b3a082').multiplyScalar(0.80 + ((s * 7.13) % 1) * 0.34));
+      mesh.setColorAt(i, green(0.45 + noise2(3, z * 0.5) * 0.6, col).multiplyScalar(0.84 + ((s * 7.13) % 1) * 0.3));
     });
     mesh.receiveShadow = true; mesh.userData.part = 'drying'; mesh.frustumCulled = false;
     this.group.add(mesh);
@@ -156,7 +193,7 @@ export class Site {
       items.push([tx + Math.cos(yaw) * u + Math.sin(yaw) * v, 1.62 + k * 0.078, tz - Math.sin(yaw) * u + Math.cos(yaw) * v, yaw + (r() - 0.5) * 0.12, pick(), r()]);
     }
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.229, 0.076, 0.112), looseBrick([0.229, 0.076, 0.112], 0.7), items.length), M = new THREE.Matrix4();
-    const tones = ['#96593f', '#8a4f39', '#a3694d', '#6f4a3c'];
+    const tones = [FIRED[0], FIRED[3], FIRED[2], FIRED[5]];
     items.forEach(([x, y, z, a, t, k], i) => { mesh.setMatrixAt(i, M.makeRotationY(a).setPosition(x, y, z)); mesh.setColorAt(i, tone.set(tones[t]).multiplyScalar(0.88 + k * 0.22)); });
     mesh.receiveShadow = true; mesh.userData.part = 'stock'; mesh.frustumCulled = false;
     this.group.add(mesh, this.truck(tx, tz, yaw));

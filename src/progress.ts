@@ -11,7 +11,7 @@ const photo = quality.photographs, page = document.getElementById('page')!;
 const img = (version: string, view: string) => `./quality/${version}/${view}.webp`;
 
 // Before and after
-let view = 'firing', left = before.version, right = now.version;
+let view = 'site', left = before.version, right = now.version;
 const a = h('img', { class: 'old', alt: '' }) as HTMLImageElement, b = h('img', { alt: '' }) as HTMLImageElement;
 const pair = h('div', { class: 'pair', style: '--at:50%' }, b, a, h('i', {}), h('input', { type: 'range', min: 0, max: 100, step: 0.5, value: 50, 'aria-label': 'Position of the divider between the two versions', oninput: (e: Event) => pair.style.setProperty('--at', `${(e.target as HTMLInputElement).value}%`) }));
 const tabs = h('div', { class: 'views' });
@@ -78,7 +78,10 @@ const holder = h('div', {});
 const draw = () => holder.replaceChildren(chart());
 
 // Changelog
-const text = (s: string): (Node | string)[] => s.split(/(`[^`]+`)/).map((q) => (q.startsWith('`') ? h('code', {}, q.slice(1, -1)) : q));
+const text = (s: string): (Node | string)[] => s.split(/(`[^`]+`|\[[^\]]+\]\([^)]+\))/).map((q) => {
+  const link = q.match(/^\[(.+)\]\((.+)\)$/);
+  return link ? h('a', { href: link[2] }, link[1]) : q.startsWith('`') ? h('code', {}, q.slice(1, -1)) : q;
+});
 const releases = changelog.split(/^## /m).slice(1).map((block) => {
   const [head, ...rest] = block.split('\n'), [, version, date] = head.match(/^(\S+) \((.+)\)/) ?? ['', head, ''], out: HTMLElement[] = [];
   let list: HTMLElement | null = null;
@@ -95,9 +98,9 @@ page.append(
   h('h2', {}, 'How each version looks'),
   h('p', {}, 'Drag across the picture to compare two versions of the same view.'),
   tabs, pair, h('div', { class: 'pick' }, choose('Version on the left', left, (v) => { left = v; }), choose('Version on the right', right, (v) => { right = v; })),
-  h('h2', {}, change > 0 ? `Version ${now.version} is ${change.toFixed(0)}% closer to photographs than the first version` : 'Measurements'),
+  h('h2', {}, change > 0 ? `By image statistics, version ${now.version} is ${change.toFixed(0)}% closer to photographs than the first version` : 'Measurements'),
   h('p', {}, `Eight fixed views are rendered for every version. Forty-six statistics of each image, such as local contrast, colour and texture at several scales, are compared with those of ${photo.n} ordinary photographs.`),
-  h('p', { class: 'soft' }, 'The distance detects rendering faults such as grain, blur and flat colour. It cannot tell whether a kiln is built correctly or whether a scene is believable to someone who knows kilns. The photographs show general outdoor scenes, people and animals, not kilns.'),
+  h('p', { class: 'soft' }, 'The distance detects rendering faults such as grain, blur and flat colour. It cannot tell what a scene contains, whether a kiln is built correctly, or whether someone who knows kilns would believe it. The photographs show general outdoor scenes, people and animals, not kilns.'),
   h('div', { class: 'wide' }, table),
   h('h2', {}, 'Which views need the most work'),
   h('p', {}, 'Each dot is one version of one view. The shaded band holds nine in ten photographs.'),

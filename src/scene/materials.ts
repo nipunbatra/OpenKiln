@@ -79,7 +79,7 @@ const WEATHER = /* glsl */`{
 
 type Mode = 'solid' | 'sweep' | 'cover' | 'brick' | 'block' | 'cap';
 
-function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, section: THREE.Color): THREE.MeshStandardMaterial {
+function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, section: THREE.Color, soft = false): THREE.MeshStandardMaterial {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u, { uSection: { value: section }, uNoise: { value: noiseTexture() } });
     const inst = mode === 'brick' || mode === 'block' || mode === 'cap';
@@ -174,6 +174,11 @@ function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, sec
       // Floor and walls of the trench follow the structure temperature.
       color = WEATHER + `diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(0.0, 2.6, vWP.y)); kHeat = heatRamp(kilnState(vS).a); kOn = uHeat;`;
     }
+    if (soft) sh.fragmentShader = sh.fragmentShader // firm, rain-washed patches between loose soil
+      .replace('#include <map_fragment>', `float firm = smoothstep(0.40, 0.62, fbm3(vWP * vec3(0.23, 0.35, 0.23) + 9.0) * 0.7 + fbm3(vWP * 1.2) * 0.3);
+        diffuseColor *= mix(texture2D(map, vMapUv), texture2D(map, vMapUv, 5.0), 0.45 * firm);`)
+      .replace('#include <normal_fragment_maps>', `vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0; mapN.xy *= normalScale * (1.0 - 0.5 * firm);
+        normal = normalize(tbn * mapN);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', () => `#include <common>\n${fHead}`)
       .replace('void main() {', `void main() {\nkHeat = vec3(0.0); kOn = 0.0; kBump = 0.0;\n${early}`)
@@ -191,18 +196,18 @@ function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, sec
         #endif
         gl_FragColor.rgb = mix(gl_FragColor.rgb, toSrgb(kHeat) * kShade, kOn);`);
   };
-  mat.customProgramCacheKey = () => `kiln-${mode}`;
+  mat.customProgramCacheKey = () => `kiln-${mode}${soft ? '-soft' : ''}`;
   return mat;
 }
 
 export function kilnMaterial(
-  u: KilnUniforms, mode: Mode, params: THREE.MeshStandardMaterialParameters, section = '#7a5a44',
+  u: KilnUniforms, mode: Mode, params: THREE.MeshStandardMaterialParameters, section = '#7a5a44', soft = false,
 ): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     roughness: 0.94, metalness: 0, ...params,
     side: mode === 'solid' || mode === 'sweep' || mode === 'cover' ? THREE.DoubleSide : THREE.FrontSide,
   });
-  return patch(mat, u, mode, new THREE.Color(section));
+  return patch(mat, u, mode, new THREE.Color(section), soft);
 }
 
 /** Shadow of the ash cover: only where the cover lies, not over the empty trench. */
