@@ -55,7 +55,29 @@ vec3 glow(float T) {
 
 const RGB_HASH = /* glsl */`
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float vnoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm3(vec3 p) { return vnoise(p) * 0.55 + vnoise(p * 2.7 + 4.1) * 0.3 + vnoise(p * 6.9 + 9.7) * 0.15; }
+// Tilt the shading normal by the slope of a height given in metres
+vec3 relief(vec3 n, float h) {
+  vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, n), r2 = cross(n, px);
+  float det = dot(px, r1);
+  return normalize(abs(det) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+}
+float kBump;
 float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+`;
+
+/** Variation over metres, so that repeated textures do not read as tiles. */
+const WEATHER = /* glsl */`{
+  float big = fbm3(vWP * vec3(0.23, 0.5, 0.23)), mid = fbm3(vWP * vec3(1.1, 0.6, 1.1) + 13.0);
+  diffuseColor.rgb *= 0.70 + 0.42 * big + 0.20 * mid;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.33, 0.255) * (0.8 + 0.4 * mid), 0.45 * (1.0 - smoothstep(0.0, 0.75, vWP.y + (mid - 0.5) * 0.7)));
+}
 `;
 
 type Mode = 'solid' | 'sweep' | 'cover' | 'brick' | 'block' | 'cap';
@@ -95,6 +117,9 @@ function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, sec
     if (mode === 'cover') {
       color = `float a = ahead(vS); float edge = (h11(floor(vS * 7.0)) - 0.5) * 0.3;
         if (uCover < 0.5 || a < uRange.x + 2.2 + edge || a > uRange.z + edge) discard;
+        ${WEATHER}
+        float baked = smoothstep(240.0, 900.0, kilnState(vS).r);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.80, 0.72, 0.66), baked * (0.55 + 0.45 * vnoise(vWP * 1.7)));
         kHeat = heatRamp(kilnState(vS).r); kOn = uHeat * 0.92;`;
     } else if (mode === 'brick' || mode === 'block') {
       color = `vec4 st = kilnState(vS);
@@ -107,13 +132,13 @@ function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, sec
                     : n.z > 0.5 ? vec2((q.x + vDim.x * 0.5) / 0.2286, (q.y + vDim.y * 0.5) / 0.1143)
                     : vec2((q.z + vDim.z * 0.5) / 0.0762, (q.x + vDim.x * 0.5) / 0.2286);
           vec2 f = fract(cell); vec2 w = fwidth(cell);
-          vec2 e = smoothstep(vec2(0.0), w * 1.2 + 0.07, min(f, 1.0 - f));
+          vec2 e = smoothstep(vec2(0.0), w * 1.1 + 0.045, min(f, 1.0 - f));
           float soft = clamp(1.6 - max(w.x, w.y) * 1.8, 0.0, 1.0);
           joint = (1.0 - e.x * e.y) * soft;
           seed = mix(0.5, h21(floor(cell) + floor(vA.x * 13.0) + vA.y * 91.0), soft);`;
       } else {
         color += `vec3 r = 0.5 * vDim - abs(vObj); float m = r.x + r.y + r.z - max(r.x, max(r.y, r.z)) - min(r.x, min(r.y, r.z));
-          joint = 0.8 * (1.0 - smoothstep(0.0, 0.007, m));`;
+          joint = 0.8 * (1.0 - smoothstep(0.0, 0.010, m));`;
       }
       color += `
         float fired = smoothstep(560.0, 940.0, st.g);
@@ -121,22 +146,37 @@ function patch(mat: THREE.MeshStandardMaterial, u: KilnUniforms, mode: Mode, sec
         vec3 red = mix(vec3(0.44, 0.145, 0.075), vec3(0.62, 0.235, 0.125), seed);
         red = mix(red, vec3(0.27, 0.11, 0.085), step(0.94, seed));
         vec3 base = mix(raw, red, fired);
-        base *= mix(0.55, 1.0, smoothstep(-0.2, 2.3, vWP.y)) * (1.0 - 0.6 * joint);
+        // Blotches, scorch marks and a film of ash make each brick different
+        float near = 1.0 - smoothstep(9.0, 34.0, length(vViewPosition));
+        float spot = fbm3(vWP * 9.0 + seed * 17.0), grain = near > 0.0 ? fbm3(vWP * 70.0) : 0.5;
+        base *= 0.74 + 0.52 * spot;
+        base = mix(base, base * 0.42, fired * smoothstep(0.60, 0.80, vnoise(vWP * 5.0 + seed * 31.0)) * 0.75);
+        base = mix(base, vec3(0.42, 0.355, 0.30), fired * 0.5 * smoothstep(0.52, 0.86, fbm3(vWP * 2.3 + 40.0)));
+        base *= 1.0 + (grain - 0.5) * 0.55 * near;
+        kBump = near * ((grain - 0.5) * 0.0045 - joint * 0.006);
+        base *= mix(0.42, 1.0, smoothstep(-0.2, 2.3, vWP.y)) * (1.0 - 0.72 * joint);
         kHeat = heatRamp(st.r) * (1.0 - 0.34 * joint); kOn = uHeat;
         diffuseColor.rgb = base;`;
       emissive = `totalEmissiveRadiance += glow(st.r) * (1.0 - 0.5 * joint);`;
     } else if (mode === 'cap') {
       color = `float a = ahead(vS); float act = a > -uRange.w && a < 0.0 ? 1.0 : 0.0;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.2, 0.08), act);`;
-      emissive = `totalEmissiveRadiance += vec3(1.0, 0.32, 0.05) * act * (0.65 + 0.35 * sin(uTime * 5.0 + vA.w * 20.0));`;
+        float rad = length(vObj.xz);
+        // A few holes stand open at any moment; the rest show a faint rim of light
+        float slot = floor(uTime * 0.16 + vA.w * 9.0), open = step(0.74, h11(vA.w * 913.0 + slot * 17.3));
+        act *= mix(0.16 * smoothstep(0.075, 0.12, rad), 1.0, open) * (1.0 - smoothstep(0.11, 0.21, rad));`;
+      emissive = `totalEmissiveRadiance += vec3(1.0, 0.30, 0.05) * act * 1.7 * (0.65 + 0.35 * sin(uTime * 5.0 + vA.w * 20.0));`;
+    } else if (mode === 'solid') {
+      color = WEATHER;
     } else if (mode === 'sweep') {
       // Floor and walls of the trench follow the structure temperature.
-      color = `kHeat = heatRamp(kilnState(vS).a); kOn = uHeat;`;
+      color = WEATHER + `diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(0.0, 2.6, vWP.y)); kHeat = heatRamp(kilnState(vS).a); kOn = uHeat;`;
     }
-    sh.fragmentShader = fHead + sh.fragmentShader
-      .replace('void main() {', `void main() {\nkHeat = vec3(0.0); kOn = 0.0;\n${early}`)
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', () => `#include <common>\n${fHead}`)
+      .replace('void main() {', `void main() {\nkHeat = vec3(0.0); kOn = 0.0; kBump = 0.0;\n${early}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${color}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${emissive}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${inst ? 'normal = relief(normal, kBump);' : ''}`)
       // Back faces seen through a cut are painted as solid section material.
       .replace('#include <opaque_fragment>', `${inst ? '' : 'if (!gl_FrontFacing) { outgoingLight = uSection; kOn = 0.0; }'}\n#include <opaque_fragment>`)
       // The heat map bypasses tone mapping, so colours match the printed scale.

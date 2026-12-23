@@ -1,6 +1,7 @@
 import '@fontsource-variable/ibm-plex-sans';
 import './style.css';
 import { World } from './scene/world';
+import { texturesReady } from './scene/assets';
 import { Stage, type Layers, type ViewId } from './scene/stage';
 import { KilnSim } from './sim/solver';
 import { KILNS, cloneParams, type KilnId, type KilnParams } from './sim/kilns';
@@ -20,7 +21,7 @@ export class App {
   slots: Slot[] = [];
   compare = true;
   /** Set false to stop the draw loop, for example when capturing frames. */
-  running = true;
+  running = false;
   private readonly panel: Panel;
   private tour = 0;
   private lastFrame = 0;
@@ -40,7 +41,7 @@ export class App {
     this.clock.seek(2 * DAY); // plots open with some history
     const view = location.hash.slice(1) as ViewId;
     this.setView(['site', 'cutaway', 'section', 'plan', 'process'].includes(view) ? view : 'site', true);
-    $('loading').remove();
+    void texturesReady().then(() => { $('loading').remove(); this.stage.invalidate(); this.running = true; });
     addEventListener('hashchange', () => { const v = location.hash.slice(1) as ViewId; if (v !== this.stage.view && ['site', 'cutaway', 'section', 'plan', 'process'].includes(v)) this.setView(v); });
     addEventListener('keydown', (e) => {
       if (e.code !== 'Space' || /INPUT|SELECT|BUTTON|A|SUMMARY/.test((e.target as HTMLElement).tagName)) return;
@@ -244,3 +245,5 @@ export class App {
 
 declare global { interface Window { openkiln: App } }
 window.openkiln = new App();
+export { texturesReady };
+(window as unknown as { openkilnReady: Promise<void> }).openkilnReady = texturesReady();

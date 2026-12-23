@@ -63,11 +63,14 @@ src/sim      layout, brick setting, physics, solver, timeline, evaluation (no re
 src/scene    3D geometry, materials, airflow markers, site, cameras
 src/ui       panel, controls, charts, setting plan
 src/data     bibliography, parameter provenance, component texts
-scripts      documentation and Blender export
+src/assets   generated surface textures
+scripts      textures, documentation and Blender export
 tests        automated tests
 ```
 
 The solver and the 3D scene share `layout.ts` and `setting.ts`. The bricks that are drawn are therefore the bricks that set the flow resistance and the heat exchange surface.
+
+Surface textures (masonry, soil, ash, foliage, smoke) are synthetic. `scripts/textures/make_textures.py` generates them from height fields; no photographs are used.
 
 Chambers near the point of interest are drawn brick by brick with GPU instancing. More distant chambers use one instance per column block, and a shader draws the joints.
 

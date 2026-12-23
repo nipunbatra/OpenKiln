@@ -22,7 +22,7 @@ export function outward(layout: Layout, s: number): [number, number] {
 export function stations(layout: Layout, from = 0, to = layout.L): number[] {
   const out: number[] = [];
   for (const seg of layout.segments) {
-    const step = seg.kind === 'leg' || seg.kind === 'gali' ? 1.8288 : 0.55;
+    const step = seg.kind === 'leg' || seg.kind === 'gali' ? 0.9144 : 0.55;
     const n = Math.max(2, Math.ceil(seg.length / step));
     for (let i = 0; i < n; i++) out.push(seg.s0 + seg.length * i / n);
   }
@@ -42,7 +42,7 @@ export function place(layout: Layout, s: number, p: ProfilePoint): [number, numb
  * Sweep an open profile. `uvScale` is metres per texture repeat. Vertices are
  * duplicated between profile segments so that edges stay crisp.
  */
-export function sweep(layout: Layout, profile: ProfilePoint[], uvScale: [number, number], gap?: (s: number) => boolean): THREE.BufferGeometry {
+export function sweep(layout: Layout, profile: ProfilePoint[], uvScale: [number, number], gap?: (s: number) => boolean, shape?: (x: number, z: number, p: ProfilePoint) => number): THREE.BufferGeometry {
   const ss = stations(layout);
   const pos: number[] = [], uv: number[] = [], as: number[] = [], idx: number[] = [];
   let v0 = 0;
@@ -52,7 +52,10 @@ export function sweep(layout: Layout, profile: ProfilePoint[], uvScale: [number,
     const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
     ss.forEach((s) => {
       const q = Math.min(s, layout.L - 1e-6);
-      pos.push(...place(layout, q, profile[j]), ...place(layout, q, profile[j + 1]));
+      for (const p of [profile[j], profile[j + 1]]) {
+        const [x, y, z] = place(layout, q, p);
+        pos.push(x, y + (shape?.(x, z, p) ?? 0), z);
+      }
       uv.push(s / uvScale[0], v0 / uvScale[1], s / uvScale[0], (v0 + len) / uvScale[1]);
       as.push(q, q);
     });
@@ -69,7 +72,19 @@ export function sweep(layout: Layout, profile: ProfilePoint[], uvScale: [number,
   g.setAttribute('aS', new THREE.Float32BufferAttribute(as, 1));
   g.setIndex(idx);
   g.computeVertexNormals();
+  if (shape) smoothSeams(g, ss.length);
   return g;
+}
+
+/** Average normals across the shared rows of a displaced surface. */
+function smoothSeams(g: THREE.BufferGeometry, n: number): void {
+  const N = g.attributes.normal, rows = N.count / (2 * n), v = new THREE.Vector3(), w = new THREE.Vector3();
+  for (let j = 0; j + 1 < rows; j++) for (let i = 0; i < n; i++) {
+    const a = (j * n + i) * 2 + 1, b = ((j + 1) * n + i) * 2;
+    v.fromBufferAttribute(N, a); w.fromBufferAttribute(N, b);
+    if (v.dot(w) < 0.55) continue;
+    v.add(w).normalize(); N.setXYZ(a, v.x, v.y, v.z); N.setXYZ(b, v.x, v.y, v.z);
+  }
 }
 
 /** Vertical sheet across the trench at s. */

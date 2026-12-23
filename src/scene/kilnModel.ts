@@ -7,11 +7,33 @@ import { KILNS } from '../sim/kilns';
 import { BrickField } from './bricks';
 import { kilnMaterial, makeUniforms, type KilnUniforms } from './materials';
 import { crossSheet, outward, sweep } from './sweep';
-import { ash as ashTexture, brickWall, concrete, rng, soil } from './textures';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { concrete, rng } from './textures';
+import { TILE, rough, surface } from './assets';
 
 const WALL = 0.6;
 const WALK = 1.3;
 const SLOPE = 3.0;
+
+/** Unevenness of the hand-laid ash cover, m. */
+const coverRelief = (x: number, z: number): number => rough(x * 0.55, z * 0.55) * 0.085 + rough(x * 2.4 + 30, z * 2.4) * 0.022;
+
+/** Box whose texture keeps its true scale on every face. */
+export function boxUv(w: number, h: number, d: number, tile: number): THREE.BoxGeometry {
+  const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, f = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let k = 0; k < 24; k++) { const [a, b] = f[k >> 2]; uv.setXY(k, uv.getX(k) * a / tile, uv.getY(k) * b / tile); }
+  return g;
+}
+
+/** Project the texture along the axis that each face points to. */
+function planarUv(g: THREE.BufferGeometry, tile: number): void {
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    if (ay > ax && ay > az) uv.setXY(i, p.getX(i) / tile, p.getZ(i) / tile);
+    else uv.setXY(i, (ax > az ? p.getZ(i) : p.getX(i)) / tile, p.getY(i) / tile);
+  }
+}
 
 export interface Anchor { part: string; label: string; position: THREE.Vector3 }
 
@@ -36,16 +58,15 @@ export class KilnModel {
   private readonly gateFill: { s: number; mesh: THREE.Mesh }[] = [];
   private readonly fan?: THREE.Group;
   private readonly rotor?: THREE.Object3D;
-  private readonly bricksTex = brickWall();
 
   constructor(private readonly sim: KilnSim) {
     const L = (this.layout = sim.layout), H = L.H;
     const u = (this.u = makeUniforms(sim.n, L.L));
     this.extent = { x: L.halfX + WALL + WALK + SLOPE, z: L.halfZ + WALL + WALK + SLOPE };
-    const wallMat = kilnMaterial(u, 'solid', { map: this.bricksTex }, '#8a5a42');
-    const thermal = kilnMaterial(u, 'sweep', { map: this.bricksTex }, '#8a5a42');
-    const soilTex = soil();
-    const earth = kilnMaterial(u, 'solid', { map: soilTex, color: '#dccdb8' }, '#8f7257');
+    const wallMat = kilnMaterial(u, 'solid', { ...surface('masonry') }, '#6f4533');
+    const thermal = kilnMaterial(u, 'sweep', { ...surface('masonry') }, '#6f4533');
+    const earth = kilnMaterial(u, 'solid', { ...surface('bank', 1.0) }, '#6e5843');
+    const brickUv: [number, number] = [TILE.masonry, TILE.masonry], bankUv: [number, number] = [TILE.bank, TILE.bank];
 
     // Wicket gates, three on each long side
     const legs = L.segments.filter((s) => s.kind === 'leg');
@@ -62,11 +83,20 @@ export class KilnModel {
       return m;
     };
 
-    add(sweep(L, [{ r: 1, y: 0.02 }, { r: 0, y: 0.02 }], [1.83, 0.914]), thermal, 'trench', false);
-    add(sweep(L, [{ r: 0, y: 0 }, { r: 0, y: H }], [1.83, 0.914]), thermal, 'island');
+    add(sweep(L, [{ r: 1, y: 0.02 }, { r: 0, y: 0.02 }], brickUv), thermal, 'trench', false);
+    add(sweep(L, [{ r: 0, y: 0 }, { r: 0, y: H }], brickUv), thermal, 'island');
     // Outer wall and earth bank form one closed ring with openings at the gates
-    add(sweep(L, [{ r: 1, y: H }, { r: 1, y: 0 }, { r: 1, off: WALL, y: 0 }, { r: 1, off: WALL, y: H }, { r: 1, y: H }], [1.83, 0.914], inGate), wallMat, 'outerWall');
-    add(sweep(L, [{ r: 1, off: WALL, y: 0 }, { r: 1, off: WALL + WALK + SLOPE, y: 0 }, { r: 1, off: WALL + WALK + SLOPE * 0.55, y: H * 0.52 }, { r: 1, off: WALL + WALK, y: H - 0.02 }, { r: 1, off: WALL, y: H - 0.02 }], [7, 7], inGate), earth, 'outerWall');
+    add(sweep(L, [{ r: 1, y: H }, { r: 1, y: 0 }, { r: 1, off: WALL, y: 0 }, { r: 1, off: WALL, y: H }, { r: 1, y: H }], brickUv, inGate), wallMat, 'outerWall');
+    // The bank is uneven: worn at the shoulder, gullied on the face, loose at the foot
+    const face = [1, 0.93, 0.84, 0.74, 0.63, 0.52, 0.41, 0.3, 0.19, 0.09, 0];
+    const bank = [{ r: 1, off: WALL, y: 0 }, ...face.map((f) => ({ r: 1, off: WALL + WALK + SLOPE * f, y: (H - 0.02) * (1 - f) ** 0.86 })),
+      { r: 1, off: WALL + WALK * 0.55, y: H - 0.02 }, { r: 1, off: WALL, y: H - 0.02 }];
+    add(sweep(L, bank, bankUv, inGate, (x, z, p) => {
+      const f = Math.min(1, Math.max(0, ((p.off ?? 0) - WALL - WALK) / SLOPE));
+      if (p.y <= 0) return -0.03;
+      const gully = Math.max(0, rough(x * 0.9 + 40, z * 0.9)) * -0.42 * Math.sin(Math.PI * Math.min(1, f * 1.1));
+      return gully + rough(x * 0.45, z * 0.45) * 0.24 * Math.min(1, f * 5 + 0.1) - (f === 0 ? 0.03 : 0);
+    }), earth, 'outerWall');
     this.buildGates(wallMat);
 
     // Island: walls are the trench inner wall; the top can be made transparent
@@ -76,30 +106,31 @@ export class KilnModel {
       const [x, z] = L.point(i / N * L.L, 0);
       shape[i ? 'lineTo' : 'moveTo'](x, -z);
     }
-    this.islandMat = kilnMaterial(u, 'solid', { map: soilTex, color: '#d3c2aa' }, '#8f7257');
-    const topGeo = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, H, 0);
+    this.islandMat = kilnMaterial(u, 'solid', { ...surface('soil', 1.3) }, '#6e5843');
+    const topGeo = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, H - 0.02, 0);
     const uv = topGeo.attributes.uv, pos = topGeo.attributes.position;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 7, pos.getZ(i) / 7);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / TILE.soil, pos.getZ(i) / TILE.soil);
     this.islandTop = add(topGeo, this.islandMat, 'island');
 
     // Ash and brick-dust cover
-    const cover = kilnMaterial(u, 'cover', { map: ashTexture(), color: '#ffffff' }, '#8c7360');
+    const cover = kilnMaterial(u, 'cover', { ...surface('ash', 1.4) }, '#66574a');
+    const across = Array.from({ length: 15 }, (_, i) => 1 - i / 14);
     const y0 = STACK_HEIGHT + 0.03, y1 = STACK_HEIGHT + 0.27;
-    add(sweep(L, [{ r: 1, y: y1 - 0.04 }, { r: 0.5, y: y1 }, { r: 0, y: y1 - 0.04 }, { r: 0, y: y0 }, { r: 1, y: y0 }, { r: 1, y: y1 }], [5, 5]), cover, 'ash');
+    add(sweep(L, [...across.map((r) => ({ r, y: y1 })), { r: 0, y: y0 }, { r: 1, y: y0 }, { r: 1, y: y1 }], [TILE.ash, TILE.ash], undefined,
+      (x, z, p) => (p.y === y1 ? coverRelief(x, z) : 0)), cover, 'ash');
     this.buildCaps(y1);
 
     // Flue ducts under the island
-    const ductTex = brickWall([128, 92, 74], [104, 88, 74], 8);
-    this.mainMat = kilnMaterial(u, 'solid', { map: ductTex }, '#6b5546');
+    this.mainMat = kilnMaterial(u, 'solid', { ...surface('masonry'), color: '#c9b3a4' }, '#6b5546');
     const half = L.leg / 2;
-    this.mainDuct = add(new THREE.BoxGeometry(half * 2, 1.5, 1.1).translate(0, 1.95, 0), this.mainMat, 'mainFlue', false);
+    this.mainDuct = add(boxUv(half * 2, 1.5, 1.1, TILE.masonry).translate(0, 1.95, 0), this.mainMat, 'mainFlue', false);
     for (const s of L.flues) {
       const [x, z] = L.point(s, 0), qx = Math.max(-half, Math.min(half, x));
       const from = new THREE.Vector3(x, 0.75, z), to = new THREE.Vector3(qx, 1.5, 0);
-      const mat = kilnMaterial(u, 'solid', { map: ductTex }, '#6b5546');
+      const mat = kilnMaterial(u, 'solid', { ...surface('masonry'), color: '#c9b3a4' }, '#6b5546');
       const len = Math.hypot(x - qx, z);
       if (len < 0.8) continue;
-      const g = new THREE.BoxGeometry(0.76, 0.91, len).translate(0, 0, len / 2);
+      const g = boxUv(0.76, 0.91, len, TILE.masonry).translate(0, 0, len / 2);
       const m = add(g, mat, 'sideFlue', false);
       m.position.copy(from); m.lookAt(to.x, from.y, to.z); 
       this.ducts.push({ s, mesh: m, mat, from, to });
@@ -120,8 +151,10 @@ export class KilnModel {
     this.group.add(this.damper);
 
     // Earth fill shown on the plane of a transverse cut
-    const g = this.sectionTexture();
-    this.fill = new THREE.Mesh(new THREE.PlaneGeometry(L.islandWidth, H), new THREE.MeshStandardMaterial({ map: g, roughness: 1, side: THREE.DoubleSide }));
+    const fg = new THREE.PlaneGeometry(L.islandWidth, H), fu = fg.attributes.uv;
+    for (let i = 0; i < fu.count; i++) fu.setXY(i, fu.getX(i) * L.islandWidth / TILE.bank, fu.getY(i) * H / TILE.bank);
+    this.fill = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ ...surface('bank', 1.2), color: '#cfc0ae', roughness: 1, side: THREE.DoubleSide }));
+    this.fill.add(this.flueMouth());
     this.fill.visible = false; this.fill.userData.part = 'island';
     this.group.add(this.fill);
 
@@ -138,21 +171,17 @@ export class KilnModel {
 
   private readonly fill: THREE.Mesh;
 
-  private sectionTexture(): THREE.CanvasTexture {
-    const W = this.layout.islandWidth, H = this.layout.H, k = 64, c = document.createElement('canvas');
-    c.width = W * k; c.height = H * k;
-    const g = c.getContext('2d')!, r = rng(61);
-    g.fillStyle = '#8b7358'; g.fillRect(0, 0, c.width, c.height);
-    for (let i = 0; i < 5200; i++) { g.fillStyle = r() < 0.5 ? 'rgba(60,44,30,0.16)' : 'rgba(210,188,156,0.16)'; const s = 1 + r() * 4; g.fillRect(r() * c.width, r() * c.height, s * 2, s); }
-    // Main flue: brick lining and an arched crown
-    const y = (v: number) => (H - v) * k, x = (v: number) => (W / 2 + v) * k;
-    const arch = (hw: number, y0: number, y1: number, fill: string) => {
-      g.fillStyle = fill; g.beginPath(); g.moveTo(x(-hw), y(y0)); g.lineTo(x(-hw), y(y1)); g.arc(x(0), y(y1), hw * k, Math.PI, 0); g.lineTo(x(hw), y(y0)); g.closePath(); g.fill();
-    };
-    arch(0.76, 0.85, 2.05, '#8e5038'); arch(0.38, 1.2, 2.05, '#17110d');
-    g.fillStyle = '#8e5038'; g.fillRect(0, 0, 0.46 * k, c.height); g.fillRect(c.width - 0.46 * k, 0, 0.46 * k, c.height);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    return t;
+  /** Lining, crown and bore of the main flue as seen on a cut. */
+  private flueMouth(): THREE.Mesh {
+    const lining = new THREE.Shape(), bore = new THREE.Path(), arch = (q: THREE.Path, hw: number, y0: number) => { q.moveTo(-hw, y0); q.lineTo(-hw, 2.05); q.absarc(0, 2.05, hw, Math.PI, 0, true); q.lineTo(hw, y0); q.closePath(); };
+    arch(lining, 0.76, 0.85); arch(bore, 0.38, 1.2); lining.holes.push(bore);
+    const g = new THREE.ShapeGeometry(lining, 24), uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / TILE.masonry, uv.getY(i) / TILE.masonry);
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ ...surface('masonry'), roughness: 1, side: THREE.DoubleSide }));
+    const hole = new THREE.Shape(); arch(hole, 0.38, 1.2);
+    m.add(new THREE.Mesh(new THREE.ShapeGeometry(hole, 24), new THREE.MeshBasicMaterial({ color: '#0e0b09', side: THREE.DoubleSide })));
+    m.position.set(0, -this.layout.H / 2, 0.012);
+    return m;
   }
 
   /** Place the earth fill on a transverse cut through the long legs. */
@@ -174,17 +203,14 @@ export class KilnModel {
         const sh = new THREE.Shape();
         sh.moveTo(0, 0); sh.lineTo(WALL + WALK + SLOPE, 0); sh.lineTo(WALL + WALK + SLOPE * 0.5, H * 0.56); sh.lineTo(WALL + WALK, H); sh.lineTo(0, H);
         const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.24, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(k * (w / 2) + 0.12, 0, 0);
-        const uv = geo.attributes.uv;
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 1.83, uv.getY(i) / 0.914);
+        planarUv(geo, TILE.masonry);
         const m = new THREE.Mesh(geo, wallMat);
         m.castShadow = m.receiveShadow = true; m.userData.part = 'gate';
         g.add(m);
       }
       g.position.set(x, 0, z); g.rotation.y = yaw;
       this.group.add(g);
-      const geo = new THREE.BoxGeometry(w - 0.1, H - 0.35, 0.95).translate(0, (H - 0.35) / 2, 0.5);
-      const uv = geo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * 3.2);
+      const geo = boxUv(w - 0.1, H - 0.35, 0.95, TILE.masonry).translate(0, (H - 0.35) / 2, 0.5);
       const m = new THREE.Mesh(geo, fill);
       m.position.copy(g.position); m.rotation.y = yaw; m.castShadow = m.receiveShadow = true; m.userData.part = 'gate';
       this.group.add(m);
@@ -198,7 +224,7 @@ export class KilnModel {
     m.position.set(x, 0.75, z); m.rotation.y = Math.atan2(nx, nz); m.userData.part = 'sideFlue';
     this.group.add(m); this.loose.push(m);
     // Capped riser on the island where a shunt can be fitted
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.22, 16), new THREE.MeshStandardMaterial({ color: '#7d6a58', roughness: 0.9 }));
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.22, 24), new THREE.MeshStandardMaterial({ ...surface('ash', 1.5), color: '#b9a898', roughness: 1 }));
     const [a, b] = this.layout.point(s, 0);
     cap.position.set(a - nx * 0.75, this.layout.H + 0.1, b - nz * 0.75);
     cap.castShadow = true; cap.userData.part = 'shunt';
@@ -216,12 +242,16 @@ export class KilnModel {
       const n = Math.round(w / 1.12);
       return Array.from({ length: n }, (_, k) => [s, (k + 0.5) / n] as const);
     });
-    const geo = new THREE.CylinderGeometry(0.10, 0.12, 0.06, 14);
-    const mesh = new THREE.InstancedMesh(geo, kilnMaterial(this.u, 'cap', { color: '#3d3a37', roughness: 0.6, metalness: 0.35 }), list.length);
+    // Iron lid seated in a low collar of ash
+    const lid = new THREE.CylinderGeometry(0.115, 0.125, 0.035, 18).translate(0, 0.055, 0), knob = new THREE.TorusGeometry(0.03, 0.008, 6, 12).translate(0, 0.095, 0);
+    const collar = new THREE.CylinderGeometry(0.15, 0.27, 0.075, 18).translate(0, 0.01, 0);
+    const paint = (g: THREE.BufferGeometry, c: string) => { const k = new THREE.Color(c), n = g.attributes.position.count; g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => [k.r, k.g, k.b][i % 3]), 3)); return g; };
+    const geo = mergeGeometries([paint(lid, '#4a443f'), paint(knob, '#5a534c'), paint(collar, '#8d7d70')]);
+    const mesh = new THREE.InstancedMesh(geo, kilnMaterial(this.u, 'cap', { vertexColors: true, roughness: 0.78 }), list.length);
     const A = new Float32Array(list.length * 4), B = new Float32Array(list.length * 3).fill(1), m = new THREE.Matrix4(), r = rng(4);
     list.forEach(([s, q], i) => {
       const [x, z] = L.point(s, q);
-      mesh.setMatrixAt(i, m.makeTranslation(x, y + 0.03, z));
+      mesh.setMatrixAt(i, m.makeTranslation(x, y + coverRelief(x, z), z));
       A.set([s, q, 0, r()], i * 4);
     });
     geo.setAttribute('iA', new THREE.InstancedBufferAttribute(A, 4));
@@ -243,23 +273,39 @@ export class KilnModel {
     const tall = this.sim.id === 'ndzz';
     const base = round ? 2.1 : (tall ? 12 : 9) * FT / 2 + 0.3, top = round ? 0.85 : (tall ? 4 : 3.4) * FT / 2 + 0.22;
     const seg = round ? 40 : 4, k = round ? 1 : Math.SQRT2;
-    const tex = brickWall([164, 98, 76], [150, 126, 106], 12);
-    tex.repeat.set(round ? 7 : 8, h / 0.914);
+    const skin = surface('masonry', 1.3), girth = round ? 2 * Math.PI * (base + top) / 2 : 8 * (base + top) / 2;
     const y0 = 0.6;
-    const geo = new THREE.CylinderGeometry(top * k, base * k, h - y0, seg, 1, false);
-    const body = new THREE.Mesh(round ? geo : geo.toNonIndexed(), kilnMaterial(this.u, 'solid', { map: tex, roughness: 0.95, flatShading: !round }, '#8a5a42'));
+    const geo = new THREE.CylinderGeometry(top * k, base * k, h - y0, seg, 24, false), cu = geo.attributes.uv;
+    // Whole number of repeats round the shaft; darkened by soot towards the mouth
+    for (let i = 0; i < cu.count; i++) cu.setXY(i, cu.getX(i) * Math.max(4, Math.round(girth / TILE.masonry)), cu.getY(i) * (h - y0) / TILE.masonry);
+    const cp = geo.attributes.position, soot = new Float32Array(cp.count * 3);
+    for (let i = 0; i < cp.count; i++) {
+      const f = cp.getY(i) / (h - y0) + 0.5, a = Math.atan2(cp.getZ(i), cp.getX(i));
+      const v = 1 - 0.72 * Math.min(1, Math.max(0, (f - 0.72 + 0.10 * rough(a * 1.6 + 9, f * 7)) / 0.28)) ** 1.6;
+      soot.set([v, v * 0.985, v * 0.97], i * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(soot, 3));
+    const body = new THREE.Mesh(round ? geo : geo.toNonIndexed(), kilnMaterial(this.u, 'solid', { ...skin, vertexColors: true, roughness: 0.95, flatShading: !round }, '#6f4533'));
     if (!round) { body.rotation.y = Math.PI / 4; body.geometry.computeVertexNormals(); }
     body.position.y = y0 + (h - y0) / 2;
     const ring = (y: number, grow: number, height: number, color: string) => {
       const f = (y - y0) / (h - y0), rr = base + (top - base) * f + grow;
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(rr * k, rr * k, height, seg), kilnMaterial(this.u, 'solid', { color, roughness: 0.9, flatShading: !round }, '#8a5a42'));
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rr * k, rr * k, height, seg), kilnMaterial(this.u, 'solid', { color, roughness: 0.9, flatShading: !round }, '#6f4533'));
       m.position.y = y; if (!round) m.rotation.y = Math.PI / 4;
       m.castShadow = true; m.userData.part = 'chimney';
       this.chimney.add(m);
     };
-    ring(this.layout.H + 0.5, 0.5, 1.0, '#a58a70');
+    const plinth = new THREE.Mesh(round ? new THREE.CylinderGeometry(base + 0.5, base + 0.55, 1, 48) : boxUv(2 * base + 1, 1, 2 * base + 1, TILE.soil), kilnMaterial(this.u, 'solid', { ...surface('soil', 1.4), color: '#cdbfae' }, '#6f4533'));
+    plinth.position.y = this.layout.H + 0.5; plinth.castShadow = plinth.receiveShadow = true; plinth.userData.part = 'chimney'; this.chimney.add(plinth);
     for (let y = 8; y < h - 2; y += 6) ring(y, 0.05, 0.16, '#5d5048');
-    ring(h - 0.35, 0.16, 0.7, '#6f4a3a');
+    ring(h - 0.35, 0.16, 0.7, '#4a3a33');
+    ring(h - 1.0, 0.08, 0.35, '#54423a');
+    // Climbing rungs and a lightning rod
+    const iron = new THREE.MeshStandardMaterial({ color: '#4b4640', roughness: 0.6, metalness: 0.5 }), rungs = Math.floor((h - 5) / 0.4);
+    const ladder = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.03, 0.16), iron, rungs), M = new THREE.Matrix4();
+    for (let i = 0; i < rungs; i++) { const y = 4.4 + i * 0.4, f = (y - y0) / (h - y0); ladder.setMatrixAt(i, M.makeTranslation(0, y, base + (top - base) * f + 0.06)); }
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 2.4, 6), iron); rod.position.set(top, h + 1, 0);
+    ladder.userData.part = rod.userData.part = 'chimney'; ladder.castShadow = true; this.chimney.add(ladder, rod);
     const mouth = new THREE.Mesh(new THREE.CircleGeometry((top - 0.18) * (round ? 1 : 1.25), round ? 32 : 4, round ? 0 : Math.PI / 4), new THREE.MeshBasicMaterial({ color: '#0d0b0a' }));
     mouth.rotation.x = -Math.PI / 2; mouth.position.y = h + 0.02;
     body.castShadow = true; body.receiveShadow = true; body.userData.part = 'chimney';

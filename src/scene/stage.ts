@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { wrap } from '../sim/layout';
 import { STAGES, type ProcessStage } from '../data/parts';
+import { sky } from './site';
 import type { World } from './world';
 
 export type ViewId = 'site' | 'cutaway' | 'section' | 'plan' | 'process';
@@ -41,7 +42,7 @@ export class Stage {
     this.host = host; this.labelRoot = labelRoot;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.8;
+    this.renderer.toneMappingExposure = 0.9;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -64,8 +65,22 @@ export class Stage {
     this.resize();
   }
 
+  private environment?: THREE.Texture;
+
+  /** Light from the sky and the ground, used for ambient shading of all materials. */
+  private skyLight(): THREE.Texture {
+    if (this.environment) return this.environment;
+    const scene = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(this.renderer);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(800, 32).rotateX(-Math.PI / 2).translate(0, -6, 0), new THREE.MeshBasicMaterial({ color: '#8d7a60' }));
+    scene.add(sky(), ground);
+    this.environment = pmrem.fromScene(scene, 0.02, 0.5, 1000).texture;
+    pmrem.dispose();
+    return this.environment;
+  }
+
   setWorlds(worlds: World[]): void {
     this.worlds = worlds;
+    for (const w of worlds) { w.scene.environment = this.skyLight(); w.scene.environmentIntensity = 0.62; }
     this.updateFrames(true);
     this.resize();
     this.applyLayers();
@@ -86,7 +101,7 @@ export class Stage {
     const cutaway = this.view === 'cutaway' || this.view === 'section' || (this.view === 'process' && this.stageNeedsCut());
     for (const w of this.worlds) {
       w.model.setLayers({ cover, heat: heat ? 1 : 0, bank: true });
-      w.model.setFlues(cutaway || this.view === 'plan' || this.layers.flow, true, this.view === 'section');
+      w.model.setFlues(cutaway || this.view === 'plan' || this.layers.flow, true, this.view !== 'plan' && !this.layers.flow);
     }
   }
 
@@ -264,6 +279,9 @@ export class Stage {
     }
     if (this.frameNo % 30 === 0) this.onStats?.({ fps: 1 / dt, bricks: this.worlds.reduce((a, w) => a + w.model.bricks.drawn, 0) });
   }
+
+  /** Redraw shadows and restart the speed estimate, for example once textures are in. */
+  invalidate(): void { this.frameNo = 0; this.slow = 0; }
 
   select(part: string): void { this.selected = part; }
 

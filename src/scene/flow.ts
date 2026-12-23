@@ -11,6 +11,7 @@ import { PASSES, STACK_HEIGHT, columnPattern, gates } from '../sim/setting';
 import { density } from '../sim/physics';
 import type { KilnSim } from '../sim/solver';
 import type { KilnModel } from './kilnModel';
+import { texture } from './assets';
 import { heatColor, rng, sprite } from './textures';
 
 const TRAIL = 9;
@@ -167,39 +168,67 @@ export class Airflow {
   reset(): void { this.markers.forEach((m) => { Object.assign(m, this.spawn(true)); m.t = 0; }); }
 }
 
+const PLUME_VERT = /* glsl */`
+attribute float size; attribute vec4 tint; attribute vec2 spin; varying vec4 vTint; varying vec2 vSpin; uniform float uScale;
+void main() { vTint = tint; vSpin = spin; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv; gl_PointSize = clamp(size * uScale / max(0.1, -mv.z), 1.0, 420.0); }`;
+const PLUME_FRAG = /* glsl */`
+uniform sampler2D map; varying vec4 vTint; varying vec2 vSpin;
+void main() {
+  vec2 c = gl_PointCoord - 0.5; float s = sin(vSpin.x), k = cos(vSpin.x); c = mat2(k, -s, s, k) * c;
+  if (max(abs(c.x), abs(c.y)) > 0.49) discard;
+  vec2 cell = vec2(mod(vSpin.y, 2.0), floor(vSpin.y / 2.0));
+  vec2 t = texture2D(map, (c + 0.5 + cell) * 0.5).rg;
+  // Sunlight from the upper right, softened inside the plume
+  float lit = clamp(0.62 + 0.55 * (gl_PointCoord.x - gl_PointCoord.y) * 0.8 + 0.5 * (t.g - 0.5), 0.0, 1.25);
+  gl_FragColor = vec4(vTint.rgb * (0.45 + 0.75 * lit), vTint.a * t.r);
+  if (gl_FragColor.a < 0.004) discard;
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 export class Plume {
   readonly group = new THREE.Group();
-  private readonly n = 190;
+  private readonly n = 260;
   private readonly p = points(this.n, THREE.NormalBlending, true);
-  private readonly age: Float32Array;
+  private readonly mat: THREE.ShaderMaterial;
+  private readonly spin: Float32Array;
   private readonly seed: Float32Array;
+  private readonly order: number[];
+  private clock = 0;
 
   constructor(private readonly sim: KilnSim, private readonly model: KilnModel) {
     const r = rng(8);
-    this.age = Float32Array.from({ length: this.n }, (_, i) => i / this.n);
     this.seed = Float32Array.from({ length: this.n }, () => r());
+    this.spin = new Float32Array(this.n * 2);
+    this.order = Array.from({ length: this.n }, (_, i) => i);
+    this.mat = new THREE.ShaderMaterial({ vertexShader: PLUME_VERT, fragmentShader: PLUME_FRAG, transparent: true, depthWrite: false, uniforms: { map: { value: texture('smoke') }, uScale: { value: 800 } } });
+    this.p.obj.material = this.mat;
+    this.p.obj.geometry.setAttribute('spin', new THREE.BufferAttribute(this.spin, 2));
     this.group.add(this.p.obj);
   }
 
   update(dt: number, scale: number): void {
-    const { pos, tint, size } = this.p, top = this.model.stackTop;
-    this.p.mat.uniforms.uScale.value = scale;
+    const { pos, tint, size } = this.p, top = this.model.stackTop, life = 26;
+    this.mat.uniforms.uScale.value = scale;
+    this.clock += dt;
     const e = this.sim.metrics.emissions;
     // Opacity follows the particulate emission factor; darkness follows its black-carbon share.
-    const strength = Math.min(1, e.pm / 0.9), dark = Math.min(1, e.bc / 0.12);
-    const lit = this.sim.metrics.peakT > 500 ? 1 : 0.15;
-    for (let i = 0; i < this.n; i++) {
-      this.age[i] += dt / 17;
-      if (this.age[i] > 1) this.age[i] -= 1;
-      const a = this.age[i], s = this.seed[i], t = a * 17;
-      pos[i * 3] = top.x + 0.9 * t + 0.10 * t * t + Math.sin(t * 0.7 + s * 30) * a * 2.6 + (s - 0.5) * a * 9;
-      pos[i * 3 + 1] = top.y + 6.5 * (1 - Math.exp(-t * 0.35)) + t * 0.42 + Math.sin(s * 80 + t * 0.6) * a * 1.6;
-      pos[i * 3 + 2] = top.z - 0.35 * t + Math.cos(t * 0.6 + s * 50) * a * 2.6 + (((s * 17) % 1) - 0.5) * a * 8;
-      size[i] = 1.2 + a * 15;
-      const g = 0.42 - 0.30 * dark + a * 0.22;
-      tint[i * 4] = g; tint[i * 4 + 1] = g * 0.97; tint[i * 4 + 2] = g * 0.94;
-      tint[i * 4 + 3] = lit * (0.05 + 0.42 * strength) * Math.min(1, a * 14) * (1 - a) ** 1.6;
-    }
-    for (const k of ['position', 'tint', 'size']) this.p.obj.geometry.attributes[k].needsUpdate = true;
+    const strength = Math.min(1, e.pm / 0.9), dark = Math.min(1, e.bc / 0.12), lit = this.sim.metrics.peakT > 500 ? 1 : 0.12;
+    // Oldest first, so that fresh smoke is drawn over it
+    this.order.forEach((_, j) => {
+      const phase = (this.clock / life + j / this.n) % 1, slot = (this.n - 1 - j + Math.floor(this.clock / life * this.n)) % this.n, s = this.seed[slot], q = (s * 57.3) % 1, w = (s * 131.7) % 1;
+      const a = phase, t = a * life, i = Math.min(this.n - 1, Math.floor((1 - a) * this.n));
+      const wind = 1.5 * t + 0.055 * t * t, meander = Math.sin(this.clock * 0.13 + t * 0.32) * a * 3.2;
+      pos[i * 3] = top.x + wind * 0.96 + (s - 0.5) * a * 9;
+      pos[i * 3 + 1] = top.y + 8.5 * (1 - Math.exp(-t * 0.30)) + t * 0.28 + meander * 0.4 + (q - 0.5) * a * 7;
+      pos[i * 3 + 2] = top.z - wind * 0.28 + meander + (w - 0.5) * a * 9;
+      size[i] = 1.5 + 17 * Math.pow(a, 0.72) * (0.8 + 0.4 * q);
+      this.spin[i * 2] = s * 6.28 + this.clock * (q - 0.5) * 0.25; this.spin[i * 2 + 1] = Math.floor(w * 4);
+      const g = 0.62 - 0.50 * dark + a * (0.10 + 0.18 * dark);
+      tint[i * 4] = g; tint[i * 4 + 1] = g * 0.965; tint[i * 4 + 2] = g * 0.92;
+      tint[i * 4 + 3] = lit * (0.05 + 0.52 * strength) * Math.min(1, a * 22 + 0.25) * Math.pow(1 - a, 1.7);
+    });
+    for (const k of ['position', 'tint', 'size', 'spin']) this.p.obj.geometry.attributes[k].needsUpdate = true;
   }
 }
